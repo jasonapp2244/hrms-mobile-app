@@ -91,7 +91,7 @@ class LeaveRequestDecided extends Notification implements ShouldQueue
 
     public function toMail(object $notifiable): MailMessage
     {
-        $mail = (new MailMessage)
+        $mail = \App\Support\MailBrand::message($notifiable)
             ->subject($this->title())
             ->greeting(__('notifications.greeting', ['name' => $notifiable->name]))
             ->line($this->body());

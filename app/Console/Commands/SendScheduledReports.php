@@ -99,6 +99,8 @@ class SendScheduledReports extends Command
     protected function due()
     {
         $query = ReportSubscription::with(['company', 'office'])
+            // A held company's standing orders wait until it pays (SaaS).
+            ->whereHas('company', fn ($q) => $q->allowed())
             ->when($this->option('company'), fn ($q, $id) => $q->where('company_id', $id));
 
         // --subscription is the "send it to me now" escape hatch, for testing a
@@ -115,6 +117,12 @@ class SendScheduledReports extends Command
     /** Build the report, render it to a file, and hand it to the mailer. */
     protected function deliver(ReportSubscription $subscription, ReportService $reports, string $from, string $to): void
     {
+        // SaaS 4b: a standing order covers what its creator may see. A
+        // branch-limited HR user's monthly report must not mail the whole
+        // company just because a scheduler, not a person, ran it.
+        $creator = $subscription->created_by_user_id ? \App\Models\User::find($subscription->created_by_user_id) : null;
+        $reports = $reports->forOffices(app(\App\Services\BranchScope::class)->officeIds($creator));
+
         $report = $reports->{$subscription->report_type}(
             $subscription->company_id,
             $from,

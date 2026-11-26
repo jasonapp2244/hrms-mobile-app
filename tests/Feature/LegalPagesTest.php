@@ -72,4 +72,16 @@ class LegalPagesTest extends TestCase
         $this->get('/privacy')->assertOk()->assertSee(route('legal.deletion'));
         $this->get('/account-deletion')->assertOk()->assertSee(route('legal.privacy'));
     }
+    public function test_both_pages_and_the_platform_sign_in_carry_the_kemp_logo(): void
+    {
+        foreach (['/privacy', '/account-deletion'] as $page) {
+            $this->get($page)->assertOk()
+                ->assertSee(asset('assets/img/logo.png'), false)
+                // White lettering for a reader in dark mode.
+                ->assertSee(asset('assets/img/logo-white.png'), false)
+                ->assertDontSee('<div class="mark">EMP</div>', false);
+        }
+
+        $this->get(route('platform.login'))->assertOk()->assertSee(asset('assets/img/logo.png'), false);
+    }
 }

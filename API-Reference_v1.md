@@ -143,6 +143,9 @@ change them — do not hard-code the numbers above into a client.
 | `wrong_password` | 422 | Password change: current password incorrect. |
 | `invalid_range` | 422 | `from` is after `to`. |
 | `range_too_large` | 422 | Date window exceeds the endpoint's maximum. |
+| `company_inactive` | 403 | The company's subscription is not active (§12b). **Permanent until it pays**: `can_pay: true` → show the pay screen, `false` → the "ask your administrator" screen. Carries `status`. |
+| `module_disabled` | 403 | The platform owner switched this feature off for the company (§12b). Carries `module`. Hide the tab. |
+| `billing_unavailable` | 409/503 | Billing: nothing to pay, already subscribed, Stripe not configured (409) or unreachable (503). |
 | `server_error` | 500 | Unexpected. The detail is in the server log, not the response. |
 
 A `403` always means *not allowed*, whether it came from a permission check or
@@ -699,6 +702,10 @@ Everything a home screen needs.
 }
 ```
 
+- `leave` is null, or the approved leave covering today as an object:
+  `{ "id": 1, "type": "Annual Leave", "start_date": "2026-11-23",
+  "end_date": "2026-11-24", "is_half_day": false }` — show `type`, never the
+  object. Leave does not stop a punch: somebody on leave who comes in worked.
 - `date` is the day a punch made **now** would count against. On a shift that
   crosses midnight this is still yesterday — a night worker opening the app at
   02:00 sees the day their shift started, matching how the punch is filed.
@@ -1870,6 +1877,223 @@ minutes, so the count can exceed what the total accounts for.
 
 An employee on another company's books is `forbidden` on every route above.
 The permission is company-blind; the controller is not.
+
+## 12b. Companies, subscriptions and billing (SaaS, 2026-11-17)
+
+KEMP is sold to many companies on one server. Each company pays **one yearly
+price through Stripe** (no free trial, no seats); that one payment unlocks the
+web panel and this app for everybody in the company. The app never takes a
+card: each billing endpoint answers with a **Stripe-hosted URL** that the app
+opens in the phone's browser sheet. When the payer finishes, Stripe sends them
+to `https://<host>/app/billing/done?result=paid|cancelled|portal`, which the
+phone opens back in the app (verified app link); the app then re-reads
+`GET /auth/me`. **The return trip decides nothing** — the company becomes paid
+when Stripe's webhook reaches the server, usually within seconds.
+
+### What `/auth/me` adds
+
+`user.company` carries the subscription state and the modules the platform
+owner left on for the company:
+
+```json
+"company": {
+  "id": 3, "name": "Northwind Cleaning", "timezone": "America/Chicago", "currency": "USD",
+  "logo_url": "https://<host>/storage/company-logos/abc.png",
+  "status": "active",
+  "access": true,
+  "paid_until": "2027-11-17T14:02:11+00:00",
+  "billing_mode": "stripe",
+  "modules": ["leave", "shifts", "team", "reports", "announcements", "import"]
+}
+```
+
+| `status` | `access` | Meaning |
+|---|---|---|
+| `pending_payment` | false | A new sign-up that has not paid yet. |
+| `active` | true | Paid (or complimentary). |
+| `past_due` | true | The yearly renewal failed; 7 days of grace before the company is held. Show the admin a "Pay now" banner. |
+| `suspended` | false | Held: unpaid after grace, or suspended by the platform owner. |
+| `cancelled` | false | The subscription ended. |
+
+`modules` lists what is switched on. A tab whose module is missing must not be
+drawn (`leave` → Leave, `shifts` → swaps, `team` → Team); its endpoints answer
+`403 module_disabled`. `user.can.manage_billing` is true for the company admins
+who pay — they get the billing screen and the "Open web panel" button.
+
+**While `access` is false** every endpoint except `GET /auth/me`,
+`POST /auth/logout`, `POST /auth/logout-all`, `POST /auth/panel-link` and
+`/billing*` answers:
+
+```json
+{ "ok": false, "error": "company_inactive", "message": "…", "status": "suspended", "can_pay": true }
+```
+
+`can_pay: true` → show the pay screen; `false` → a permanent "your company's
+account is inactive, contact your administrator" screen (no retry).
+
+### `POST /signup`
+
+Unauthenticated, on the login limiter. Starts "Create company account": checks
+the form and emails a 6-digit code. **Nothing is created yet.**
+
+```json
+{ "company_name": "Northwind Cleaning", "name": "Olivia Carter", "email": "olivia.carter@example.com",
+  "password": "at least 10 characters", "timezone": "America/Chicago" }
+```
+
+`timezone` must be a US zone. `201`:
+
+```json
+{ "ok": true, "signup_token": "8b0c…-uuid", "expires_in": 900, "message": "We sent a 6-digit code to your email." }
+```
+
+`validation_failed` (422) — including `errors.email` = "This email already has
+a KEMP account. Please sign in."
+
+### `POST /signup/confirm`
+
+```json
+{ "signup_token": "8b0c…-uuid", "code": "123456", "device_name": "Olivia's Pixel", "device_id": "…", "platform": "android" }
+```
+
+Creates the company as `pending_payment`, makes the person its admin and owner,
+and answers **exactly like `POST /auth/login`** (`token` + `user`). That token
+reaches `/auth/me`, sign-out and billing until the first payment arrives. A
+wrong, expired or over-tried code (5 attempts) is `validation_failed` (422) on
+`code`.
+
+### `GET /billing`
+
+`manage-billing` only.
+
+```json
+{ "ok": true, "billing": {
+  "status": "active", "billing_mode": "stripe", "paid_until": "2027-05-20T12:00:00+00:00",
+  "action": "manage",
+  "plan": { "id": 1, "name": "Tier 1", "max_employees": 25, "custom": false },
+  "price": { "amount": 800, "currency": "USD", "display": "$8.00 / employee / year" },
+  "seats": 20, "seats_used": 18, "seat_limit": 20, "max_employees": 25,
+  "yearly_total": "$160.00 / year",
+  "can_change": true,
+  "next_plan": { "id": 2, "name": "Tier 2", "price_cents": 1800, "currency": "USD", "max_employees": 50, "display": "$18.00" },
+  "plans": [
+    { "id": 1, "name": "Tier 1", "price_cents": 800, "currency": "USD", "max_employees": 25, "display": "$8.00", "custom": false },
+    { "id": 2, "name": "Tier 2", "price_cents": 1800, "currency": "USD", "max_employees": 50, "display": "$18.00", "custom": false },
+    { "id": 3, "name": "Tier 3", "price_cents": 2500, "currency": "USD", "max_employees": 100, "display": "$25.00", "custom": false }
+  ],
+  "payments": [
+    { "date": "2026-11-20T12:00:00+00:00", "type": "add_employees", "type_label": "Add employees",
+      "amount": "$20.00", "status": "paid", "invoice_url": "https://invoice.stripe.com/i/…" }
+  ],
+  "cancels_at_end": false,
+  "card": { "brand": "visa", "last4": "4242" },
+  "configured": true,
+  "checklist": [
+    { "key": "branch", "label": "Set up your branches", "done": false, "url": "https://<host>/offices" },
+    { "key": "employees", "label": "Add your employees", "done": true, "url": "https://<host>/employees" }
+  ]
+} }
+```
+
+**Plans (2026-11-24).** KEMP is sold as yearly plans priced **per employee**,
+each with an employee limit — set by the platform owner, starting at Tier 1
+$8 / 25, Tier 2 $18 / 50, Tier 3 $25 / 100. A company buys a plan and a number
+of employees (`seats`, up to the plan's limit); price = seats × the plan's
+per-employee yearly price. `plans` lists what may be bought (a company with a
+custom deal sees its one option, `custom: true`). `seats` / `seats_used` are
+paid for / active now; `seat_limit` is null when there is no limit
+(complimentary, or the earlier flat price). `price` is what the subscription
+bills per employee, which can be an older price than the plan's current one.
+`can_change` turns on **Add employees** (and **Move to `next_plan`** when there is
+a bigger plan): `GET /billing/preview`, then `POST /billing/seats`. `payments` is
+the company's own payment history, newest first; label by `type`
+(`first_payment`, `add_employees`, `change_plan`, `renewal`, `pay_now`, `manual`).
+
+`checklist` is the first steps after paying (`branch`, `employees`, `staff`, `app`,
+`logo`), worked out by the server from what the company has done; empty while
+the company is held. Show it until every `done` is true; label by `key` in the
+app's own language — `label` is English.
+
+A **cancelled** company's data is kept for 90 days after the subscription ends,
+then permanently deleted; admins are emailed on day 60 and day 83, and can
+download everything as a ZIP from the web panel's Billing page.
+
+`action` names the one button to show:
+
+| `action` | Button | Call |
+|---|---|---|
+| `subscribe` | Choose a plan and a number, then Subscribe | `POST /billing/checkout` |
+| `pay` | Pay now (+ Update card) | `POST /billing/pay` |
+| `manage` | Manage card, invoices, cancel (+ Add employees when `can_change`) | `POST /billing/portal`, `/billing/seats` |
+| `none` | nothing — complimentary access | — |
+
+`configured: false` means the server has no Stripe keys yet; show a "contact
+support" note instead of a button.
+
+### `POST /billing/checkout`
+
+`manage-billing` only. Body: `{ "plan_id": 1, "seats": 20 }` (`plan_id` may be
+left out for a company with a custom deal). A Stripe Checkout URL for the yearly
+subscription: `seats` × the plan's price. `seats` must fit the plan's limit and
+be at least the number of active employees, else `409 billing_unavailable` with
+the reason. The same open session is reused for 30 minutes, so two taps or two
+phones pay once.
+`409 billing_unavailable` when the company already has a subscription or Stripe
+is not configured; `503 billing_unavailable` when Stripe cannot be reached.
+
+```json
+{ "ok": true, "url": "https://checkout.stripe.com/c/pay/cs_…" }
+```
+
+### `GET /billing/preview?seats=25[&plan_id=2]`
+
+`manage-billing` only, paid-up companies (`can_change`). What changing to
+`seats` employees (on `plan_id`, or the current plan) charges **today**, for the
+rest of the paid year — Stripe's own proration, so it is exactly what
+`/billing/seats` will charge. Fewer employees on the same plan cost nothing now.
+
+```json
+{ "ok": true, "preview": { "amount_cents": 2000, "display": "$20.00", "seats": 25,
+  "plan_id": 1, "yearly_display": "$200.00 / year" } }
+```
+
+### `POST /billing/seats`
+
+`manage-billing` only. Body: `{ "seats": 25 }`, plus `"plan_id": 2` to move plan.
+More employees or a new plan are charged now to the saved card; the renewal
+date does not change. `paid: true` means done — the limit is already raised and
+`billing` is the new state. `paid: false` comes with `url`, Stripe's page to
+finish paying (no card saved, or the bank wants a check); the change applies
+when it is paid. A declined card changes nothing. Fewer employees apply at
+once with no charge and no refund; the next renewal bills less.
+
+```json
+{ "ok": true, "paid": true, "url": null, "billing": { … } }
+```
+
+`409 billing_unavailable` with the reason: over the plan's limit, below the
+active employees, not paid up, or the payment did not go through.
+
+### `POST /billing/pay`
+
+`manage-billing` only. The open invoice's Stripe-hosted payment page, after a
+failed renewal. `409 billing_unavailable` when nothing is owed.
+
+### `POST /billing/portal`
+
+`manage-billing` only. A Stripe Customer Portal URL: change card, download
+invoices, cancel at the end of the paid year.
+
+### `POST /auth/panel-link`
+
+`manage-billing` only. A signed sign-in link for the web panel that works
+**once, within two minutes** — the app's "Open web panel" button opens it in
+the browser, which lands on the dashboard already signed in.
+
+```json
+{ "ok": true, "url": "https://<host>/panel/enter?nonce=…&expires=…&signature=…" }
+```
+
 
 ## 12. Push devices
 

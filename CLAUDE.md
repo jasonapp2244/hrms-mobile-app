@@ -757,7 +757,7 @@ different, which is how every HR user came to have a permanently empty Team tab.
 
 ## The four roles
 
-Admin, HR, manager, employee — 18 permissions, all seeded by
+Admin, HR, manager, employee — 20 permissions (manage-billing added for SaaS), all seeded by
 `RolePermissionSeeder`.
 
 | | Admin | HR | Manager | Employee |
@@ -965,6 +965,221 @@ exactly one scan**.
 - **Mail still goes nowhere on staging** until SMTP is set (`MAIL_MAILER=log`).
   Creating a login still flashes the password, exactly as before.
 
+## SaaS: many companies, one database, paid yearly through Stripe (2026-11-17)
+
+Client requirement: sell KEMP to many companies on one server and one
+database. **Yearly, Stripe only, payable from inside the app (and the web
+panel), no free trial.** Originally one flat price with no limits; since
+2026-11-24 **plans priced per employee with an employee limit** (see "Plans
+priced per employee" below). No limits on HR users, managers or branches. The platform owner (the client) controls each company's
+modules; each company builds its own roles inside that ceiling. Branch
+`saas-multi-company` in both repos.
+
+**Status is one column, written in one place.** `companies.status` ∈
+`pending_payment | active | past_due | suspended | cancelled`; `active` and
+`past_due` (7-day grace) are let in. **Only `App\Services\CompanyAccess`
+writes it** — the Stripe webhook listener, the Platform panel and
+`emp:billing-sweep` all call it; the columns are not fillable, so a company
+form can never mark itself paid. `is_active` was folded in and dropped. Every
+pre-existing company migrated as `active` + `complimentary` (no end date), so
+nothing changed for the first customer or any test fixture; only a
+self-service sign-up starts `pending_payment`.
+
+**Subscription emails, both sides, from one place (2026-11-18).**
+`App\Services\BillingNotifier` — `CompanyAccess::transition()` calls it on every
+status change; `Signup::confirm()`, the `customer.subscription.updated` webhook
+(cancel scheduled, once per end date) and the sweep's purge call it directly.
+Customer side (`CompanyBillingNotice`, plus `CompanyReady` for the first
+payment) goes to the owner and admins only, never HR/staff. KEMP-owner side
+(`PlatformAlert`, plain values so a purge alert survives the deleted company)
+goes to `PLATFORM_NOTIFY_EMAIL` or every platform admin, and is **skipped when
+a platform admin made the change from the panel**. Mail failures are reported,
+never thrown — a webhook must not 500 over an email. Tests:
+`tests/Feature/Saas/BillingEmailsTest.php`.
+
+**Who gets in.** `EnsureCompanyActive` sits on the web *and* api groups. A held
+company's `manage-billing` users go to Billing; everybody else gets
+`/account-inactive` (web) or `403 company_inactive` with `can_pay` (API). On the
+API it reads `$request->user('sanctum')` — it runs in the group, *before* the
+route's `auth:sanctum`, and the default guard there sees nobody (that would
+have waved every held company through). Scheduled commands, scheduled reports
+and the QR wall screen skip held companies (`Company::allowed()`).
+
+**Stripe (Laravel Cashier 16).** `Company` is the `Billable`, not `User`
+(`Cashier::useCustomerModel`); Cashier's migrations were published and moved
+onto `companies` / `subscriptions.company_id`. Cashier's own routes are
+ignored and its webhook controller is mounted at `/stripe/webhook` outside
+CSRF. `App\Listeners\SyncCompanyFromStripe` (auto-discovered, on
+`WebhookReceived`) turns `invoice.paid` → active until the line's period end,
+`invoice.payment_failed` → past_due, `customer.subscription.deleted` →
+cancelled; seen event ids are skipped for a week. **`invoice.paid` only** —
+`payment_succeeded` fires for the same invoice and would log twice.
+`App\Services\Billing` decides the one button (`subscribe` / `pay` /
+`manage` / `none`) and only ever returns Stripe-hosted URLs; the return trip
+to `/app/billing/done` decides nothing. Stripe settings the client must set:
+Smart Retries over 7 days, then **leave the subscription unpaid** (not
+cancelled) so the open invoice stays payable. Env: `STRIPE_KEY`,
+`STRIPE_SECRET`, `STRIPE_WEBHOOK_SECRET` (plan prices are created in Stripe by
+KEMP itself; `STRIPE_PRICE_ANNUAL` is no longer used); optional
+`ANDROID_CERT_SHA256`, `IOS_APP_ID` for verified app links.
+
+**Sign-up** (`App\Services\Signup`): form → 6-digit code by mail (sent
+synchronously, not queued — the person is waiting) → `CompanyProvisioner`
+creates company + owner admin + main office + two leave types, pending payment.
+Nothing is created before the code. Unpaid sign-ups are removed after 7 days.
+`users.email` stays globally unique — one email, one company — which is what
+keeps app login free of a company code.
+
+**Isolation fixes that had to come first:** employee code and email unique per
+company (they were global, so company #2's EMP-0001 was a 500); company-scoped
+`exists` rules (`Controller::ownedExists`) on every foreign id in the employee,
+department and designation forms; crash-report delete scoped; unattributed
+activity-log rows and crashes moved from every company's screens to the
+Platform panel (lockouts are now attributed to the address's company);
+manager team ids through `ManagerScope`; `emp:purge-demo` scoped to the demo
+company; the roles count per company.
+
+**Access, two layers.** `config/modules.php` names the modules and their
+permissions; `companies.settings.modules_off` is the off list (so a new module
+arrives *on*). `User::hasPermissionTo` is overridden to apply the ceiling, so
+`permission:` middleware, `@can`, `$user->can()` and the `/auth/me` `can`
+block all close together; `module:` route middleware closes the self-service
+routes that need no permission. Custom roles are rows in `roles` with
+`company_id` + `label` (name is an internal key `c{company}-{slug}-{rand}`,
+because Spatie names are unique per guard). **Spatie teams mode was rejected**:
+it makes every role check depend on a team id being set first, which jobs,
+commands and notifications never do. The admin area's door is now `staff`
+(`EnsureStaff`: admin, hr, or a company role), not `role:admin|hr`. The four
+built-in roles are read-only to companies once a second company exists; the
+platform owner edits them at `/platform/roles`.
+
+**Branch limits** (`user_offices`, `App\Services\BranchScope`): no rows = whole
+company. Applied to the employee register and export, the leave register,
+attendance logs, the API HR desk, **every report and its exports**
+(`ReportService::forOffices()` — a copy, so a limit never leaks into the next
+report the scheduler runs), the attendance history, the dashboard tiles and
+lists (`daySummary`/`whoIsIn` take `$officeIds`), and scheduled reports, which
+cover what their **creator** may see. Asking for an office outside the limit is
+a 403, not an empty report; record guards call `Controller::assertInBranch`.
+Admins are never limited.
+
+**Mail branding** (`App\Support\MailBrand`): company mail goes out with the
+company's name in From (address stays `MAIL_FROM_ADDRESS` — only that domain
+can send) and its logo + name in the header. Notifications build their message
+with `MailBrand::message($notifiable)`; the Laravel mail `message` layouts
+(html + text) and `notifications::email` are published under
+`resources/views/vendor/` for that one change — the other components fall back
+to the framework's. KEMP's own mail (sign-up code, billing) keeps KEMP's name.
+Report PDFs embed the logo as a data URI (`MailBrand::logoDataUri`; dompdf has
+remote fetching off). **Blade trap 3's cousin bit again:** an inline `@php(...)`
+in a view that also has a block `@php … @endphp` does not compile — use the
+block form in the PDFs.
+
+**Platform panel** (`/platform`, guard `platform`, `PlatformAdmin` model,
+mandatory TOTP enrolled on first sign-in, accounts only via
+`php artisan emp:platform-admin`). Companies list/detail/create, complimentary
+access (optionally until a date), suspend/reactivate, modules, built-in roles,
+security log. The `Login`/`Logout` audit listeners ignore non-`User` accounts,
+and `RequireTwoFactor` only handles `User` — both crashed on a platform login.
+
+**Cancelled companies are purged after 90 days** (`billing.purge_after_days`).
+`emp:billing-sweep` warns the owner and every admin on day 60 and 83
+(`DataDeletionWarning`, once each), then `App\Services\CompanyPurger` deletes
+every row in every table with a `company_id` (found at run time), the users'
+tokens, notifications, role links, sessions and push devices, the company's
+own roles and Stripe mirror rows, and — after the transaction commits — the
+files (logo, avatars, documents, leave attachments). It uses the query
+builder on purpose: the append-only models refuse deletes, which is right for
+a live company and wrong for a purge. A tombstone line stays on the platform
+trail. Only `cancelled` is ever purged; paying again clears `cancelled_at`.
+Before then, admins download everything as CSVs in a ZIP from Billing
+(`App\Services\CompanyExport`, formula-injection safe).
+
+**Last-admin guard:** `EmployeeAccountController::isLastAdmin` refuses to
+demote or switch off a company's only active admin — with nobody holding
+`manage-billing` the company could not pay.
+
+**Read-only view-as:** Platform → company → "Open read-only view" signs the
+web guard in as the owner with `platform.view_as` in the session;
+`EnforceViewAsReadOnly` refuses every non-GET (and the few GETs that change
+or export data), draws a red banner, and ends the view when the platform
+session ends. Recorded on the company's own activity log; the Login/Logout
+listeners skip the view-as session so it never reads as the customer.
+**In tests, `actingAs($x, 'platform')` makes `platform` the default guard for
+later requests** — call `$this->app['auth']->shouldUse('web')`; real browsers
+never hit this.
+
+**Platform revenue tiles** (yearly revenue = Σ seats × seat price; collected this year from `company_payments`)
+and the **setup checklist** (`App\Services\SetupChecklist`, derived from what
+the company has done; dashboard + Billing for `manage-billing`, and
+`billing.checklist` for the app).
+
+### Plans priced per employee, and payment tracking (2026-11-24)
+
+Client pricing replaced the single flat price: **yearly plans, priced per
+employee, each with an employee limit**, all editable by the platform owner at
+`/platform/plans` (seeded Tier 1 $8 / 25, Tier 2 $18 / 50, Tier 3 $25 / 100 by
+migration `2026_11_24_000001`). A company buys a plan + a number of employees
+(`companies.plan_id`, `seats`, `seat_price_cents`); Stripe bills quantity =
+seats. Decisions:
+
+- **Volume rule**: the company's plan sets one rate for all its seats. Going
+  past the plan's limit is a separate "Move to next tier" (never automatic).
+- **Add employees any time, one payment**: `Billing::changeSeats` →
+  `StripeGateway::changeItem` with `proration_behavior=always_invoice` +
+  `payment_behavior=pending_if_incomplete` — charged for the rest of the paid
+  year only, applied only once paid, renewal date unchanged. Fewer employees:
+  no charge, no refund, next renewal bills less. Same plan keeps the price the
+  company bought at; a plan change takes the plan's current price.
+- **Prices are created lazily** (`PlanPricing::priceIdFor`) with `plan_id` /
+  `company_id` in the Stripe price metadata — that is how the webhook maps a
+  subscription back to a plan. Editing a price archives the old Stripe price;
+  existing subscribers keep theirs.
+- **Seat limit** (`SeatGuard`): only *active* employees count; checked on
+  employee create, set-back-to-active, and CSV import. Complimentary companies
+  and companies with `seats = null` (the earlier flat price) have no limit, and
+  the webhook never syncs seats from a price without plan metadata, so a legacy
+  quantity-1 subscription cannot turn into a 1-employee limit.
+- **Custom deal** per company (`custom_price_cents`, `custom_max_employees`,
+  own Stripe price) from the company's platform page — dealers, > 100 staff.
+- **Payment tracking** (`company_payments`, one row per Stripe invoice, unique
+  `stripe_invoice_id`): written by `SyncCompanyFromStripe` through
+  `PaymentRecorder` (types from `billing_reason`: first / add employees / change
+  plan / renewal / pay now), refunds from `charge.refunded`, manual payments by a
+  platform admin (`recorded_by`). `/platform/payments` has All / Overdue /
+  Upcoming renewals / Not paid yet + CSV (formula cells escaped);
+  `emp:payments-import` backfills, `emp:payments-reconcile` (daily 04:20)
+  catches lost webhooks. **A failed `subscription_update` invoice never marks a
+  company past due**, and a paid one never moves `paid_until` or sends the
+  renewal emails — only a platform alert (`seats_paid` / `plan_changed` /
+  `seats_failed`).
+- All Stripe calls for plans/seats go through `App\Services\StripeGateway`;
+  tests bind `Tests\Feature\Saas\FakeStripeGateway`. `STRIPE_PRICE_ANNUAL` is no
+  longer used.
+- **Test → live keys:** run `php artisan emp:stripe-reset-test-ids` after
+  swapping the keys (test-mode price ids do not exist in live mode; the next
+  purchase makes live ones). `--customers` also drops test-mode customers and
+  Cashier subscription rows (never company status / `paid_until`; it lists
+  those companies). `--dry-run` shows the change; asks to confirm unless `--force`.
+- Fixed with this: `ActivityLog::record()` dropped every entry written while the
+  platform guard was signed in (a `PlatformAdmin` does not fit the `?User`
+  actor) — platform module/deal/plan changes were never logged.
+
+**Found in the Firefox pass (2026-11-17), all fixed:** (1) `throttle:login` on the
+*GET* sign-up and platform pages locked people out after opening the form five
+times — limits belong on the POSTs only; (2) the employee and manager menus
+still linked to a switched-off module's page (403) — wrap those links in the
+`@module('leave')` Blade directive; (3) the view-as banner hid the fixed
+header — it sits at the bottom now; (4) a square company logo rendered at its
+natural size and covered the menu — the template's CSS overrides `width`/
+`height` attributes, so the size is pinned inline. Locally, uploaded files need
+`php artisan storage:link` (deploy.sh does it on the server).
+
+Tests: `tests/Feature/Saas/*` (81) plus 12 new cases in
+`CrossCompanyIsolationTest`.
+
+---
+
 ## Where things stand
 
 The web dashboard is **complete except for two deliberate omissions** — the AI
@@ -982,7 +1197,8 @@ the Settings screen.
 **Not built, by decision:**
 
 - **AI assistant** (Part D) — out of scope, parked.
-- **Multi-company tenancy** (A2.10) — the schema is company-scoped throughout, so
+- **Multi-company tenancy** (A2.10) — **built 2026-11-17, see "SaaS" above.** What
+  follows is the history of why it was safe to build. The schema is company-scoped throughout, so
   this is a routing and onboarding job rather than a data-model one.
 
   **That sentence is now tested rather than asserted.** It had been the premise

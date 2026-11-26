@@ -90,6 +90,7 @@ class HrEmployeeController extends ApiController
 
         $query = Employee::with(['department', 'designation', 'office'])
             ->where('company_id', $companyId)
+            ->tap(fn ($q) => $this->branchScoped($q))
             ->orderBy('first_name')
             ->orderBy('last_name');
 
@@ -419,6 +420,8 @@ class HrEmployeeController extends ApiController
             403,
             __('api.employee_not_yours'),
         );
+
+        $this->assertInBranch($employee->office_id);
     }
 
     /**

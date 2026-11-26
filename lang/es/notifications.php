@@ -161,4 +161,132 @@ return [
         ],
     ],
 
+
+    // Alta autoservicio y correo de suscripción (SaaS).
+    'signup_code' => [
+        'subject'  => 'Tu código de alta en :app',
+        'greeting' => 'Hola :name:',
+        'line'     => 'Usa este código para terminar de crear :company en :app:',
+        'expiry'   => 'El código caduca en :minutes minutos.',
+        'ignore'   => 'Si no iniciaste un alta, puedes ignorar este correo.',
+    ],
+    'company_ready' => [
+        'subject'  => ':company ya está lista en :app',
+        'greeting' => 'Hola :name:',
+        'line'     => 'Recibimos tu pago y :company está activa hasta el :date.',
+        'panel'    => 'Abrir el panel web',
+        'app'      => 'Tu personal instala la app :app e inicia sesión con el correo que les asignes.',
+    ],
+    'billing_reminder' => [
+        'subject_renewal' => ':app se renueva el :date',
+        'line_renewal'    => 'Tu suscripción anual de :app para :company se renueva automáticamente el :date.',
+        'subject_unpaid'  => 'Termina de configurar :company en :app',
+        'line_unpaid'     => 'Tu cuenta de :app para :company está pendiente de pago. Las altas sin pagar se eliminan a los :days días.',
+        'action'          => 'Abrir facturación',
+    ],
+
+    'data_deletion' => [
+        'subject' => 'Los datos de :company se eliminarán el :date',
+        'line'    => 'La suscripción de :app para :company ha terminado. El :date se eliminarán para siempre todos sus registros: empleados, asistencia, ausencias y documentos.',
+        'keep'    => 'Para conservarlos, descarga tus datos en la página de Facturación, o vuelve a suscribirte antes de esa fecha y todo seguirá igual.',
+        'action'  => 'Abrir facturación',
+    ],
+
+    'billing_notice' => [
+        'greeting' => 'Hola :name:',
+        'amount'   => 'Importe pagado: :amount.',
+        'invoice'  => 'Ver tu recibo',
+        'app'      => 'También puedes gestionar la facturación desde la app :app: Perfil → Facturación.',
+        'payment_received' => [
+            'subject' => 'Pago recibido — :company está activa hasta el :date',
+            'line'    => 'Gracias. Recibimos tu pago anual de :app y :company está activa hasta el :date.',
+            'action'  => 'Ver facturación',
+        ],
+        'payment_failed' => [
+            'subject' => 'Acción necesaria: falló tu pago de :app',
+            'line'    => 'No pudimos cobrar la tarjeta registrada de :company. Todo sigue funcionando :days días: actualiza tu tarjeta o paga ahora para que tu equipo no quede en pausa.',
+            'action'  => 'Actualizar tarjeta o pagar',
+        ],
+        'suspended' => [
+            'subject' => ':company está en pausa en :app',
+            'line'    => 'La suscripción de :app de :company no está activa, así que la app y el panel web están en pausa para tu equipo. No se ha borrado nada: paga para reactivarlo todo al instante.',
+            'action'  => 'Pagar ahora',
+        ],
+        'reactivated' => [
+            'subject' => 'Bienvenido de nuevo — :company vuelve a estar activa',
+            'line'    => ':company vuelve a estar activa en :app. Tu equipo puede iniciar sesión en la app y en el panel web como antes.',
+            'action'  => 'Abrir facturación',
+        ],
+        'cancel_scheduled' => [
+            'subject' => 'Tu cancelación de :app está confirmada',
+            'line'    => 'Tu suscripción de :app para :company no se renovará. Todo sigue funcionando hasta el :date. ¿Cambiaste de opinión? Puedes deshacerlo desde Facturación antes de esa fecha.',
+            'action'  => 'Abrir facturación',
+        ],
+        'ended' => [
+            'subject' => 'Tu suscripción de :app para :company ha terminado',
+            'line'    => 'La suscripción de :app para :company ha terminado y el acceso está en pausa. Guardamos tus datos :keep días: descárgalos desde Facturación o vuelve a suscribirte para continuar donde lo dejaste.',
+            'action'  => 'Suscribirse de nuevo',
+        ],
+    ],
+
+    'platform_alert' => [
+        'owner'  => 'Propietario de la empresa: :owner',
+        'action' => 'Abrir en el panel de plataforma',
+        'signup' => [
+            'subject' => 'Nueva alta: :company (pendiente de pago)',
+            'line'    => ':company acaba de crear una cuenta y aún no ha pagado.',
+        ],
+        'first_payment' => [
+            'subject' => 'Nuevo cliente pagó: :company',
+            'line'    => ':company pagó :amount y está activa hasta el :date.',
+        ],
+        'renewal_paid' => [
+            'subject' => 'Renovación pagada: :company',
+            'line'    => ':company pagó :amount y está activa hasta el :date.',
+        ],
+        'paid_reactivated' => [
+            'subject' => 'Pagó y vuelve a estar activa: :company',
+            'line'    => ':company pagó :amount y vuelve a estar activa hasta el :date.',
+        ],
+        'payment_failed' => [
+            'subject' => 'Pago fallido: :company',
+            'line'    => 'Falló la renovación de :company. Sigue abierta durante el periodo de gracia y se pausa automáticamente si no paga.',
+        ],
+        'suspended' => [
+            'subject' => 'Empresa en pausa: :company',
+            'line'    => ':company se pausó automáticamente. Motivo: :reason.',
+        ],
+        'cancel_scheduled' => [
+            'subject' => 'El cliente canceló: :company',
+            'line'    => ':company canceló. Sigue funcionando hasta el :date y luego termina.',
+        ],
+        'ended' => [
+            'subject' => 'Suscripción terminada: :company',
+            'line'    => 'La suscripción de :company ha terminado. Sus datos se borran automáticamente tras el periodo de conservación salvo que vuelva a suscribirse.',
+        ],
+        'seats_paid' => [
+            'subject' => 'Empleados añadidos: :company',
+            'line'    => ':company pagó :amount para pasar de :before a :after empleados (:plan).',
+        ],
+        'plan_changed' => [
+            'subject' => 'Cambio de plan: :company',
+            'line'    => ':company pagó :amount y ahora está en :plan con :after empleados.',
+        ],
+        'seats_failed' => [
+            'subject' => 'Falló el pago por más empleados: :company',
+            'line'    => ':company intentó pagar :amount por más empleados y el pago falló. No cambió nada: mantiene su plan y sus empleados actuales.',
+        ],
+        'refunded' => [
+            'subject' => 'Reembolso: :company',
+            'line'    => 'Se reembolsó :amount a :company.',
+        ],
+        'manual_payment' => [
+            'subject' => 'Pago manual registrado: :company',
+            'line'    => ':recorder registró un pago de :amount de :company (:method).',
+        ],
+        'purged' => [
+            'subject' => 'Datos de empresa borrados: :company',
+            'line'    => 'Se borraron todos los datos de :company tras terminar su suscripción.',
+        ],
+    ],
 ];

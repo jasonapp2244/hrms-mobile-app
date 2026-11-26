@@ -68,7 +68,7 @@
 				</a>
 			@empty
 				<div class="text-center py-5 text-muted">
-					<i class="ti ti-bell-off fs-2 d-block mb-2"></i>
+					<i class="ti ti-bell-off fs-32 d-block mb-2"></i>
 					<p class="mb-0">No notifications yet.</p>
 					<p class="fs-13 mb-0">Leave requests and approvals will show up here.</p>
 				</div>

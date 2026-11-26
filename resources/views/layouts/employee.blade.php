@@ -21,6 +21,18 @@
 	</style>
 </head>
 <body>
+
+	{{-- SaaS: the platform owner's read-only view of this company. --}}
+	@isset($viewingAs)
+		{{-- Fixed to the bottom: the template's header is fixed to the top, and a banner there hides it. --}}
+		<div style="position:fixed;left:0;right:0;bottom:0;z-index:2000" class="bg-danger text-white text-center py-2 px-3 small shadow">
+			<i class="ti ti-eye me-1"></i>Read-only view of <strong>{{ $viewingAs['company'] }}</strong> as {{ $viewingAs['as'] }} — nothing can be changed.
+			<form method="POST" action="{{ route('platform.view-as.stop') }}" class="d-inline ms-2">
+				@csrf
+				<button class="btn btn-sm btn-light py-0">Stop viewing</button>
+			</form>
+		</div>
+	@endisset
 	<div class="emp-topbar">
 		<div class="emp-wrap d-flex align-items-center justify-content-between py-2" style="padding-bottom:8px!important;padding-top:8px!important">
 			<img src="{{ asset('assets/img/logo.png') }}" class="logo" alt="{{ config('app.name') }}">
@@ -49,14 +61,18 @@
 				<a class="nav-link {{ request()->routeIs('employee.dashboard') ? 'active' : 'bg-white' }}"
 					href="{{ route('employee.dashboard') }}"><i class="ti ti-calendar-check me-1"></i>Attendance</a>
 			</li>
+			@module('leave')
 			<li class="nav-item">
 				<a class="nav-link {{ request()->routeIs('employee.leave.*') ? 'active' : 'bg-white' }}"
 					href="{{ route('employee.leave.index') }}"><i class="ti ti-calendar-off me-1"></i>My Leave</a>
 			</li>
+			@endmodule
+			@module('shifts')
 			<li class="nav-item">
 				<a class="nav-link {{ request()->routeIs('employee.swaps.*') ? 'active' : 'bg-white' }}"
 					href="{{ route('employee.swaps.index') }}"><i class="ti ti-arrows-exchange me-1"></i>Shift Swaps</a>
 			</li>
+			@endmodule
 			<li class="nav-item">
 				<a class="nav-link {{ request()->routeIs('employee.regularisations.*') ? 'active' : 'bg-white' }}"
 					href="{{ route('employee.regularisations.index') }}"><i class="ti ti-edit me-1"></i>Fix Attendance</a>

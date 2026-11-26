@@ -1,15 +1,22 @@
 <!-- Sidebar -->
 <div class="sidebar" id="sidebar">
 	<!-- Logo -->
+	{{-- SaaS: the company's own logo when it has uploaded one. The small badge
+	     (collapsed sidebar) stays KEMP's: it is a square mark, not a logo. --}}
+	@php
+		$sidebarLogo = auth()->user()?->company?->logo
+			? \Illuminate\Support\Facades\Storage::disk('public')->url(auth()->user()->company->logo)
+			: null;
+	@endphp
 	<div class="sidebar-logo">
 		<a href="{{ route('dashboard') }}" class="logo logo-normal">
-			<img src="{{ asset('assets/img/logo.png') }}" width="130" height="29" alt="{{ config('app.name') }}">
+			<img src="{{ $sidebarLogo ?? asset('assets/img/logo.png') }}" width="130" height="29" style="width:130px;height:29px;object-fit:contain;object-position:left center" alt="{{ auth()->user()?->company?->name ?? config('app.name') }}">
 		</a>
 		<a href="{{ route('dashboard') }}" class="logo-small">
 			<img src="{{ asset('assets/img/logo-small.png') }}" width="30" height="30" alt="{{ config('app.name') }}">
 		</a>
 		<a href="{{ route('dashboard') }}" class="dark-logo">
-			<img src="{{ asset('assets/img/logo-white.png') }}" width="130" height="29" alt="{{ config('app.name') }}">
+			<img src="{{ $sidebarLogo ?? asset('assets/img/logo-white.png') }}" width="130" height="29" style="width:130px;height:29px;object-fit:contain;object-position:left center" alt="{{ auth()->user()?->company?->name ?? config('app.name') }}">
 		</a>
 	</div>
 	<!-- /Logo -->
@@ -158,10 +165,15 @@
 				</li>
 				@endcanany
 
-				@canany(['manage-roles', 'manage-settings'])
+				@canany(['manage-roles', 'manage-settings', 'manage-billing'])
 				<li class="menu-title"><span>ADMINISTRATION</span></li>
 				<li>
 					<ul>
+						@can('manage-billing')
+						<li class="{{ request()->routeIs('billing.*') ? 'active' : '' }}">
+							<a href="{{ route('billing.show') }}"><i class="ti ti-credit-card"></i><span>Billing</span></a>
+						</li>
+						@endcan
 						@can('manage-roles')
 						<li class="{{ request()->routeIs('roles.*') ? 'active' : '' }}">
 							<a href="{{ route('roles.index') }}"><i class="ti ti-shield-lock"></i><span>Roles &amp; Permissions</span></a>

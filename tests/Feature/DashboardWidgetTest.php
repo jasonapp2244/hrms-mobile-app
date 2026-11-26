@@ -519,8 +519,9 @@ class DashboardWidgetTest extends TestCase
 
     public function test_the_security_panel_ignores_another_companys_sign_in_failures(): void
     {
-        // The activity log's own scope: ours, plus attempts nobody can
-        // attribute (an address matching no account). Never a rival's.
+        // The activity log's own scope: ours only. Attempts nobody can
+        // attribute (an address matching no account) could be aimed at any
+        // customer and belong to the platform owner's security log (SaaS).
         $other = Company::create(['name' => 'Rival', 'timezone' => 'UTC', 'currency' => 'USD']);
 
         foreach ([$this->company->id, null, $other->id] as $companyId) {
@@ -534,8 +535,8 @@ class DashboardWidgetTest extends TestCase
             ->assertDontSee('someone@' . $other->id . '.test')
             ->viewData('security');
 
-        $this->assertSame(2, $security['failed_24h']);
-        $this->assertCount(2, $security['recent']);
+        $this->assertSame(1, $security['failed_24h']);
+        $this->assertCount(1, $security['recent']);
     }
 
     public function test_the_redesign_still_shows_no_location_or_ip_anywhere(): void

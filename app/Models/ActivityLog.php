@@ -40,6 +40,9 @@ class ActivityLog extends Model
      */
     public const RULE_FIRED       = 'rule_fired';
 
+    /** A company's subscription moved: paid, past due, suspended, cancelled. */
+    public const COMPANY_STATUS_CHANGED = 'company_status_changed';
+
     /** Label and badge colour per event, for the screen. */
     public const EVENTS = [
         self::LOGIN              => ['label' => 'Signed in',            'class' => 'success'],
@@ -54,6 +57,7 @@ class ActivityLog extends Model
         self::SETTINGS_CHANGED   => ['label' => 'Settings changed',     'class' => 'info'],
         self::ACCOUNT_CHANGED    => ['label' => 'Account changed',      'class' => 'info'],
         self::RULE_FIRED         => ['label' => 'Rule fired',           'class' => 'info'],
+        self::COMPANY_STATUS_CHANGED => ['label' => 'Subscription changed', 'class' => 'warning'],
     ];
 
     /** Audit rows record when they happened, never when they were last touched. */
@@ -106,7 +110,13 @@ class ActivityLog extends Model
         ?int $companyId = null,
     ): ?self {
         try {
-            $actor ??= auth()->user();
+            // Only a company user can be the actor. In the platform panel the
+            // signed-in account is a PlatformAdmin, which would not fit the
+            // typed $actor and silently lose the entry; callers there pass
+            // actorLabel instead.
+            if ($actor === null && auth()->user() instanceof User) {
+                $actor = auth()->user();
+            }
             $request ??= request();
 
             return static::create([

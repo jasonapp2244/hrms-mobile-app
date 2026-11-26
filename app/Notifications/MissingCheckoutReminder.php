@@ -102,7 +102,7 @@ class MissingCheckoutReminder extends Notification implements ShouldQueue
 
     public function toMail(object $notifiable): MailMessage
     {
-        return (new MailMessage)
+        return \App\Support\MailBrand::message($notifiable)
             ->subject(__('notifications.missing_checkout.title'))
             ->greeting(__('notifications.greeting', ['name' => $notifiable->name]))
             ->line(__('notifications.missing_checkout.line', [

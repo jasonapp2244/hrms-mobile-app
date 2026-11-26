@@ -114,3 +114,22 @@ Schedule::command('crashes:prune')
     ->dailyAt('03:20')
     ->withoutOverlapping()
     ->onOneServer();
+
+// SaaS subscriptions: suspend lapsed companies, end complimentary periods,
+// catch a lost Stripe renewal webhook, send renewal and unpaid reminders, and
+// clear sign-ups that never paid. Hourly rather than daily: a company that
+// pays is let in by the webhook within seconds, but one whose grace week ran
+// out should not wait until the next morning to be held. Every rule matches
+// only companies not yet where it would put them, so extra runs change nothing.
+Schedule::command('emp:billing-sweep')
+    ->hourlyAt(40)
+    ->withoutOverlapping()
+    ->onOneServer();
+
+// The payments log against Stripe, once a day: any invoice of the last week
+// a lost webhook never delivered is added (keyed on the invoice id, so a
+// payment is never counted twice). A no-op without Stripe keys.
+Schedule::command('emp:payments-reconcile')
+    ->dailyAt('04:20')
+    ->withoutOverlapping()
+    ->onOneServer();

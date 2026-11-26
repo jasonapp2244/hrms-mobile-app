@@ -33,7 +33,8 @@ class RequireTwoFactor
     {
         $user = $request->user();
 
-        if (! $user || $user->hasTwoFactor() || ! $user->mustUseTwoFactor()) {
+        // Company users only: the platform panel enforces its own second factor.
+        if (! $user instanceof \App\Models\User || $user->hasTwoFactor() || ! $user->mustUseTwoFactor()) {
             return $next($request);
         }
 

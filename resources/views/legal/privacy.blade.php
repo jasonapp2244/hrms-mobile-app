@@ -116,6 +116,14 @@
 		the server, and Google's notification service if push notifications are
 		switched on.
 	</p>
+	<p>
+		{{ config('app.name') }} is one service used by many employers. Each
+		employer's records are kept apart on the same server, and nobody at one
+		employer can see another's. Your employer pays for the service; its
+		administrator pays by card on <strong>Stripe</strong>'s own payment page,
+		which handles the card details — they never pass through the app, and
+		staff are never asked to pay.
+	</p>
 
 	<h2>How long it is kept</h2>
 	<p>

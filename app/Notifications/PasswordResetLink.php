@@ -36,7 +36,7 @@ class PasswordResetLink extends Notification implements ShouldQueue
     {
         $minutes = config('auth.passwords.users.expire', 60);
 
-        return (new MailMessage)
+        return \App\Support\MailBrand::message($notifiable)
             ->subject(__('notifications.password_reset.subject', ['app' => config('app.name')]))
             ->greeting(__('notifications.password_reset.greeting', [
                 'name' => $notifiable->name ?: __('notifications.password_reset.there'),

@@ -8,10 +8,12 @@ use App\Models\Designation;
 use App\Models\Employee;
 use App\Models\Office;
 use App\Models\Shift;
+use App\Services\SeatGuard;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Maatwebsite\Excel\Facades\Excel;
 
@@ -23,6 +25,7 @@ class EmployeeController extends Controller
 
         $employees = Employee::with(['office', 'department', 'designation'])
             ->where('company_id', $companyId)
+            ->tap(fn ($q) => $this->branchScoped($q))
             ->when($request->filled('q'), function ($q) use ($request) {
                 $term = '%' . $request->q . '%';
                 $q->where(fn ($w) => $w->where('first_name', 'like', $term)
@@ -59,6 +62,7 @@ class EmployeeController extends Controller
         // department's shift, not a relation, and eager-loading it throws.
         $employees = Employee::with(['office', 'department', 'designation', 'manager'])
             ->where('company_id', $companyId)
+            ->tap(fn ($q) => $this->branchScoped($q))
             ->when($request->filled('q'), function ($q) use ($request) {
                 $term = '%' . $request->q . '%';
                 $q->where(fn ($w) => $w->where('first_name', 'like', $term)
@@ -162,6 +166,11 @@ class EmployeeController extends Controller
         // missing and produced a 500 rather than an auto-generated code.
         $data['employee_code'] = ($data['employee_code'] ?? null) ?: $this->nextCode($companyId);
 
+        // The paid employee limit (SaaS plans): only active employees count.
+        if (($data['status'] ?? 'active') === 'active') {
+            app(SeatGuard::class)->assertCanAdd($request->user()->company);
+        }
+
         Employee::create($data);
 
         return redirect()->route('employees.index')->with('success', 'Employee created successfully.');
@@ -184,6 +193,12 @@ class EmployeeController extends Controller
     {
         $this->authorizeCompany($employee);
         $data = $this->validateEmployee($request, $employee);
+
+        // Setting somebody back to active takes a paid seat again.
+        if (($data['status'] ?? $employee->status) === 'active' && $employee->status !== 'active') {
+            app(SeatGuard::class)->assertCanAdd($request->user()->company);
+        }
+
         $employee->update($data);
 
         return redirect()->route('employees.index')->with('success', 'Employee updated successfully.');
@@ -429,6 +444,15 @@ class EmployeeController extends Controller
             return back()->with('error', 'That file has a header but no rows.');
         }
 
+        // Every imported row is an active employee, so the whole file has to
+        // fit inside the paid employee limit — checked before anything is made.
+        $seats = app(SeatGuard::class);
+        $remaining = $seats->remaining($request->user()->company);
+
+        if ($remaining !== null && count($rows) > $remaining) {
+            $errors[] = $seats->message($request->user()->company, count($rows), $remaining);
+        }
+
         if ($errors !== []) {
             // Everything wrong with the file, in one go — so it is fixed once
             // rather than one upload per mistake.
@@ -510,17 +534,25 @@ class EmployeeController extends Controller
     protected function validateEmployee(Request $request, ?Employee $employee = null): array
     {
         $data = $request->validate([
-            'employee_code'  => 'nullable|string|max:50',
+            // Codes and emails are unique inside one company, not across the
+            // platform: two customers both have an EMP-0001.
+            'employee_code'  => ['nullable', 'string', 'max:50',
+                Rule::unique('employees', 'employee_code')
+                    ->where('company_id', $this->companyId())
+                    ->ignore($employee?->id)],
             'first_name'     => 'required|string|max:100',
             'last_name'      => 'nullable|string|max:100',
-            'email'          => 'nullable|email|max:150|unique:employees,email' . ($employee ? ",{$employee->id}" : ''),
+            'email'          => ['nullable', 'email', 'max:150',
+                Rule::unique('employees', 'email')
+                    ->where('company_id', $this->companyId())
+                    ->ignore($employee?->id)],
             'phone'          => 'nullable|string|max:30',
-            'office_id'      => 'nullable|exists:offices,id',
-            'department_id'  => 'nullable|exists:departments,id',
-            'designation_id' => 'nullable|exists:designations,id',
-            'manager_id'     => 'nullable|exists:employees,id',
+            'office_id'      => ['nullable', $this->ownedExists('offices')],
+            'department_id'  => ['nullable', $this->ownedExists('departments')],
+            'designation_id' => ['nullable', $this->ownedExists('designations')],
+            'manager_id'     => ['nullable', $this->ownedExists('employees')],
             // Empty means "follow the department", which is the normal case.
-            'shift_id'       => 'nullable|exists:shifts,id',
+            'shift_id'       => ['nullable', $this->ownedExists('shifts')],
             'gender'         => 'nullable|in:male,female,other',
             'date_of_birth'  => 'nullable|date',
             'hire_date'      => 'nullable|date',
@@ -572,12 +604,21 @@ class EmployeeController extends Controller
 
     protected function nextCode(int $companyId): string
     {
-        $count = Employee::where('company_id', $companyId)->count() + 1;
-        return 'EMP-' . str_pad($count, 4, '0', STR_PAD_LEFT);
+        // Count + 1 is only a starting guess: a hand-typed code or a removed
+        // employee leaves the count behind the codes in use, and the code is
+        // unique per company, so step forward until the slot is free.
+        $n = Employee::where('company_id', $companyId)->count() + 1;
+
+        do {
+            $code = 'EMP-' . str_pad($n++, 4, '0', STR_PAD_LEFT);
+        } while (Employee::where('company_id', $companyId)->where('employee_code', $code)->exists());
+
+        return $code;
     }
 
     protected function authorizeCompany(Employee $employee): void
     {
         abort_unless($employee->company_id === $this->companyId(), 403);
+        $this->assertInBranch($employee->office_id);
     }
 }

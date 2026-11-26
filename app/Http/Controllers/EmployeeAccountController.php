@@ -47,17 +47,58 @@ class EmployeeAccountController extends Controller
         'admin'    => 'Admin',
     ];
 
+    /** Shown when a change would leave the company with no active admin. */
+    public const LAST_ADMIN = 'This is the company\'s only active administrator. Make somebody else an admin first — '
+        . 'without one, nobody can pay the subscription, manage users or change settings.';
+
+    /**
+     * Would taking this account's admin role (or switching it off) leave the
+     * company with no active administrator (SaaS)? With nobody left holding
+     * `manage-billing` the subscription cannot be paid, and the company is
+     * locked out of its own account until the platform owner steps in.
+     */
+    public static function isLastAdmin(User $user): bool
+    {
+        if (! $user->hasRole('admin') || $user->is_active === false) {
+            return false;
+        }
+
+        return ! User::role('admin')
+            ->where('company_id', $user->company_id)
+            ->where('is_active', true)
+            ->whereKeyNot($user->id)
+            ->exists();
+    }
+
     public static function roleLabel(?string $role): string
     {
-        return self::ROLE_LABELS[$role] ?? ucfirst((string) $role);
+        if (isset(self::ROLE_LABELS[$role])) {
+            return self::ROLE_LABELS[$role];
+        }
+
+        // A company's own role (SaaS): its internal name is a key, the label
+        // is what the company called it.
+        static $custom = [];
+
+        return $custom[$role] ??= (\Spatie\Permission\Models\Role::where('name', $role)->value('label')
+            ?? ucfirst((string) $role));
     }
 
     /** The roles the signed-in user is allowed to pick from. */
     public static function assignableBy(?User $actor): array
     {
-        return $actor?->can('manage-roles')
-            ? array_merge(self::BASIC_ROLES, self::ELEVATED_ROLES)
-            : self::BASIC_ROLES;
+        if (! $actor?->can('manage-roles')) {
+            return self::BASIC_ROLES;
+        }
+
+        // Plus the roles this company built for itself. Treated as elevated:
+        // a custom role can carry any permission inside the company's ceiling,
+        // so only somebody who may edit roles may hand one out.
+        $custom = $actor->company_id
+            ? \Spatie\Permission\Models\Role::where('company_id', $actor->company_id)->orderBy('label')->pluck('name')->all()
+            : [];
+
+        return array_merge(self::BASIC_ROLES, self::ELEVATED_ROLES, $custom);
     }
 
     /** Create the login and link it to the employee. */
@@ -257,7 +298,8 @@ class EmployeeAccountController extends Controller
 
     private static function holdsElevatedRole(User $user): bool
     {
-        return $user->hasAnyRole(self::ELEVATED_ROLES);
+        return $user->hasAnyRole(self::ELEVATED_ROLES)
+            || $user->roles->contains(fn ($r) => $r->company_id !== null);
     }
 
     /**
@@ -306,6 +348,38 @@ class EmployeeAccountController extends Controller
             ->with('generated_password', $generated);
     }
 
+    /**
+     * Limit this login's HR screens to some branches (SaaS 4b). Nothing
+     * ticked = the whole company. Admin-only (manage-roles): a branch limit is
+     * an access decision, not onboarding.
+     */
+    public function updateBranches(Request $request, Employee $employee)
+    {
+        $this->assertSameCompany($employee);
+        abort_unless($request->user()->can('manage-roles'), 403);
+
+        $user = $this->accountFor($employee);
+
+        $data = $request->validate([
+            'offices'   => 'array',
+            'offices.*' => ['integer', $this->ownedExists('offices')],
+        ]);
+
+        app(\App\Services\BranchScope::class)->set($user, $data['offices'] ?? []);
+
+        ActivityLog::record(
+            event: ActivityLog::ROLE_CHANGED,
+            description: empty($data['offices'])
+                ? "Removed branch limits from {$employee->full_name}'s login (whole company)"
+                : "Limited {$employee->full_name}'s login to " . count($data['offices']) . ' branch(es)',
+            subject: $user,
+        );
+
+        return back()->with('success', empty($data['offices'])
+            ? 'This login now sees the whole company.'
+            : 'Branch limits saved.');
+    }
+
     /** Change which role the login holds. */
     public function updateRole(Request $request, Employee $employee)
     {
@@ -324,6 +398,10 @@ class EmployeeAccountController extends Controller
         $current = $user->getRoleNames()->first();
         if ($current && ! in_array($current, $allowed, true)) {
             return back()->with('error', "This account holds the {$current} role. Only an administrator can change it.");
+        }
+
+        if ($data['role'] !== 'admin' && self::isLastAdmin($user)) {
+            return back()->with('error', self::LAST_ADMIN);
         }
 
         $user->syncRoles([$data['role']]);
@@ -356,6 +434,10 @@ class EmployeeAccountController extends Controller
         // Same gap as resetPassword(): hidden on the page, open on the route.
         if ($refusal = $this->refuseElevated($request, $user, 'switch on or off')) {
             return $refusal;
+        }
+
+        if ($user->is_active && self::isLastAdmin($user)) {
+            return back()->with('error', self::LAST_ADMIN);
         }
 
         $user->update(['is_active' => ! $user->is_active]);

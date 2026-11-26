@@ -10,6 +10,7 @@
 </div>
 
 @if(session('success'))<div class="alert alert-success">{{ session('success') }}</div>@endif
+@if(session('error'))<div class="alert alert-danger">{{ session('error') }}</div>@endif
 
 @if($errors->any())<div class="alert alert-danger"><ul class="mb-0">@foreach($errors->all() as $e)<li>{{ $e }}</li>@endforeach</ul></div>@endif
 
@@ -23,6 +24,13 @@
        now, so the note names where. --}}
   <div>All four roles sign in and each lands somewhere different: <strong>Admin</strong> and <strong>HR</strong> on this dashboard, <strong>Managers</strong> on their own team area, <strong>Employees</strong> on the self-service portal.</div>
 </div>
+
+@unless($editable)
+<div class="alert alert-warning d-flex align-items-center">
+  <i class="ti ti-lock me-2"></i>
+  <div>These roles are shared by every company on this platform, so their permissions are read-only here. Contact the platform owner to change them.</div>
+</div>
+@endunless
 
 @foreach($roles as $role)
 <div class="card">
@@ -72,7 +80,7 @@
               value="{{ $permission->name }}"
               id="perm-{{ $role->name }}-{{ $permission->name }}"
               {{ $role->permissions->contains('name', $permission->name) ? 'checked' : '' }}
-              {{ $role->name === 'admin' ? 'disabled' : '' }}>
+              {{ ($role->name === 'admin' || ! $editable) ? 'disabled' : '' }}>
             <label class="form-check-label" for="perm-{{ $role->name }}-{{ $permission->name }}">
               {{ ucwords(str_replace('-', ' ', $permission->name)) }}
             </label>
@@ -80,15 +88,78 @@
         </div>
         @endforeach
       </div>
-      @if($role->name !== 'admin')
+      @if($role->name !== 'admin' && $editable)
       <div class="mt-3">
         <button type="submit" class="btn btn-primary btn-sm">Save Permissions</button>
       </div>
-      @else
+      @elseif($role->name === 'admin')
       <div class="mt-3">
         <span class="text-muted"><i class="ti ti-shield-lock me-1"></i>The admin role always has all permissions.</span>
       </div>
       @endif
+    </form>
+  </div>
+</div>
+@endforeach
+
+{{-- SaaS: the roles this company builds for itself. Listed and assignable only
+     here, and limited to the permissions the platform owner left switched on
+     for this company — anything else is not even offered. --}}
+<h4 class="mt-4 mb-2">Your company's own roles</h4>
+<p class="text-muted">Create as many as you need — for example "Payroll Clerk" or "Branch HR" — then give them to people from their employee record.</p>
+
+<div class="card">
+  <div class="card-header"><h5 class="mb-0">New role</h5></div>
+  <div class="card-body">
+    <form action="{{ route('roles.store') }}" method="POST">
+      @csrf
+      <div class="mb-3" style="max-width:360px">
+        <label class="form-label" for="new-role-label">Role name</label>
+        <input type="text" name="label" id="new-role-label" class="form-control" maxlength="60" required value="{{ old('label') }}">
+      </div>
+      <div class="row">
+        @foreach($permissions as $permission)
+        <div class="col-md-4 col-sm-6 mb-2">
+          <div class="form-check">
+            <input class="form-check-input" type="checkbox" name="permissions[]" value="{{ $permission->name }}" id="new-{{ $permission->name }}">
+            <label class="form-check-label" for="new-{{ $permission->name }}">{{ ucwords(str_replace('-', ' ', $permission->name)) }}</label>
+          </div>
+        </div>
+        @endforeach
+      </div>
+      <button type="submit" class="btn btn-primary btn-sm mt-2">Create role</button>
+    </form>
+  </div>
+</div>
+
+@foreach($customRoles as $role)
+<div class="card">
+  <div class="card-header d-flex align-items-center justify-content-between">
+    <h5 class="mb-0">{{ $role->label }}</h5>
+    <span class="badge bg-primary">{{ $role->users_count }} users</span>
+  </div>
+  <div class="card-body">
+    <form action="{{ route('roles.update', $role) }}" method="POST">
+      @csrf
+      @method('PUT')
+      <div class="row">
+        @foreach($permissions as $permission)
+        <div class="col-md-4 col-sm-6 mb-2">
+          <div class="form-check">
+            <input class="form-check-input" type="checkbox" name="permissions[]" value="{{ $permission->name }}"
+              id="perm-{{ $role->id }}-{{ $permission->name }}"
+              {{ $role->permissions->contains('name', $permission->name) ? 'checked' : '' }}>
+            <label class="form-check-label" for="perm-{{ $role->id }}-{{ $permission->name }}">{{ ucwords(str_replace('-', ' ', $permission->name)) }}</label>
+          </div>
+        </div>
+        @endforeach
+      </div>
+      <button type="submit" class="btn btn-primary btn-sm mt-2">Save Permissions</button>
+    </form>
+    <form action="{{ route('roles.destroy', $role) }}" method="POST" class="mt-2">
+      @csrf
+      @method('DELETE')
+      <button type="submit" class="btn btn-outline-danger btn-sm" @disabled($role->users_count > 0) title="{{ $role->users_count > 0 ? 'Give its holders another role first' : '' }}">Delete role</button>
     </form>
   </div>
 </div>

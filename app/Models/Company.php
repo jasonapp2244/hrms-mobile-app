@@ -4,18 +4,183 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Laravel\Cashier\Billable;
 
 class Company extends Model
 {
+    /*
+     * The company is the Stripe customer (Laravel Cashier). One yearly
+     * subscription — a plan × a number of employees — pays for it; see
+     * App\Services\Billing.
+     */
+    use Billable;
+
+    /*
+     * Subscription status. Written only by App\Services\CompanyAccess, read by
+     * every access check. `active` and `past_due` (the grace week after a
+     * failed renewal) are let in; the rest are held.
+     */
+    public const STATUS_PENDING   = 'pending_payment';
+    public const STATUS_ACTIVE    = 'active';
+    public const STATUS_PAST_DUE  = 'past_due';
+    public const STATUS_SUSPENDED = 'suspended';
+    public const STATUS_CANCELLED = 'cancelled';
+
+    public const STATUSES = [
+        self::STATUS_PENDING, self::STATUS_ACTIVE, self::STATUS_PAST_DUE,
+        self::STATUS_SUSPENDED, self::STATUS_CANCELLED,
+    ];
+
+    /** Paid through Stripe, or given free by the platform owner. */
+    public const BILLING_STRIPE        = 'stripe';
+    public const BILLING_COMPLIMENTARY = 'complimentary';
+
+    /*
+     * Status columns are deliberately not fillable: a mass assignment from a
+     * company form must never be able to mark a company paid. CompanyAccess
+     * uses forceFill.
+     */
     protected $fillable = [
         'name', 'email', 'phone', 'website', 'logo', 'address',
-        'city', 'country', 'timezone', 'currency', 'settings', 'is_active',
+        'city', 'country', 'timezone', 'currency', 'settings',
     ];
 
     protected $casts = [
-        'settings' => 'array',
-        'is_active' => 'boolean',
+        'settings'          => 'array',
+        'paid_until'        => 'datetime',
+        'past_due_since'    => 'datetime',
+        'cancelled_at'      => 'datetime',
+        'status_changed_at' => 'datetime',
+        'seats'                => 'integer',
+        'seat_price_cents'     => 'integer',
+        'custom_price_cents'   => 'integer',
+        'custom_max_employees' => 'integer',
     ];
+
+    /** May this company's people use the panel and the app right now? */
+    public function allowsAccess(): bool
+    {
+        return in_array($this->status ?? self::STATUS_ACTIVE, [self::STATUS_ACTIVE, self::STATUS_PAST_DUE], true);
+    }
+
+    /**
+     * Modules the platform owner has switched off for this company.
+     *
+     * Stored as the *off* list, so a module added to config/modules.php later
+     * arrives switched on for every existing company instead of silently
+     * missing from all of them.
+     *
+     * @return array<int, string>
+     */
+    public function disabledModules(): array
+    {
+        return array_values(array_intersect(
+            (array) ($this->settings['modules_off'] ?? []),
+            array_keys(config('modules.modules', [])),
+        ));
+    }
+
+    /** @return array<int, string> */
+    public function enabledModules(): array
+    {
+        return array_values(array_diff(array_keys(config('modules.modules', [])), $this->disabledModules()));
+    }
+
+    public function moduleEnabled(string $module): bool
+    {
+        return ! in_array($module, $this->disabledModules(), true);
+    }
+
+    /**
+     * Is this permission inside the ceiling the platform owner set?
+     * Permissions that belong to no module are core and always allowed.
+     */
+    public function allowsPermission(string $permission): bool
+    {
+        foreach ($this->disabledModules() as $module) {
+            if (in_array($permission, config("modules.modules.{$module}.permissions", []), true)) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /** Permissions switched off by the module ceiling. @return array<int, string> */
+    public function blockedPermissions(): array
+    {
+        return array_values(array_unique(array_merge(...array_map(
+            fn (string $m) => config("modules.modules.{$m}.permissions", []),
+            $this->disabledModules() ?: ['__none__'],
+        ))));
+    }
+
+    /** Companies whose people may use the product now — what background work runs for. */
+    public function scopeAllowed($query)
+    {
+        return $query->whereIn('status', [self::STATUS_ACTIVE, self::STATUS_PAST_DUE]);
+    }
+
+    public function isComplimentary(): bool
+    {
+        return $this->billing_mode === self::BILLING_COMPLIMENTARY;
+    }
+
+    public function plan(): \Illuminate\Database\Eloquent\Relations\BelongsTo
+    {
+        return $this->belongsTo(Plan::class);
+    }
+
+    public function payments(): HasMany
+    {
+        return $this->hasMany(CompanyPayment::class);
+    }
+
+    /** Has the platform owner made this company its own price or limit? */
+    public function hasCustomDeal(): bool
+    {
+        return $this->custom_price_cents !== null || $this->custom_max_employees !== null;
+    }
+
+    /** Per-employee yearly price for a *new* purchase: the deal's, else the plan's. */
+    public function ratePriceCents(): ?int
+    {
+        return $this->custom_price_cents ?? $this->plan?->price_cents;
+    }
+
+    /** The most employees this company may buy: the deal's limit, else the plan's. */
+    public function maxEmployees(): ?int
+    {
+        return $this->custom_max_employees ?? $this->plan?->max_employees;
+    }
+
+    /**
+     * How many active employees this company may have right now, or null for
+     * no limit.
+     *
+     * No limit for complimentary companies, and for a company that has bought
+     * no seats yet — which is every company from before plans existed (they
+     * paid the old flat price for "unlimited"). A sign-up that has not paid
+     * cannot reach the employee screens at all, so it needs no limit here.
+     */
+    public function seatLimit(): ?int
+    {
+        if ($this->isComplimentary() || $this->seats === null) {
+            return null;
+        }
+
+        return (int) $this->seats;
+    }
+
+    public function activeEmployeeCount(): int
+    {
+        return Employee::where('company_id', $this->id)->where('status', 'active')->count();
+    }
+
+    public function owner(): \Illuminate\Database\Eloquent\Relations\BelongsTo
+    {
+        return $this->belongsTo(User::class, 'owner_user_id');
+    }
 
     /**
      * A guaranteed-valid timezone identifier for date math. Falls back to the

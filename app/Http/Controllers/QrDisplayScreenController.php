@@ -22,6 +22,7 @@ class QrDisplayScreenController extends Controller
     public function show(QrDisplay $display)
     {
         abort_if($display->isRevoked(), 410, 'This screen has been switched off. Ask HR for a new link.');
+        abort_unless($display->company?->allowsAccess() ?? true, 403, 'This company\'s KEMP subscription is not active, so check-in screens are paused.');
 
         return view('attendance.qr-screen', [
             'display'    => $display->load('office', 'company'),
@@ -37,6 +38,12 @@ class QrDisplayScreenController extends Controller
     {
         if ($display->isRevoked()) {
             return response()->json(['ok' => false, 'revoked' => true], 410);
+        }
+
+        // A held company's wall screen stops showing codes (SaaS); a scan
+        // would be refused by the API anyway.
+        if (! ($display->company?->allowsAccess() ?? true)) {
+            return response()->json(['ok' => false, 'inactive' => true], 403);
         }
 
         // A header rather than a query parameter, because the URL is signed.

@@ -634,4 +634,196 @@ class CrossCompanyIsolationTest extends TestCase
             $response->assertDontSee($theirName);
         }
     }
+
+    // -------------------------------------------------------------------------
+    // Attaching another company's rows through a form (SaaS phase 0)
+    // -------------------------------------------------------------------------
+
+    /** The base employee payload, everything valid and ours. */
+    private function employeePayload(array $overrides = []): array
+    {
+        return array_merge([
+            'first_name' => 'New', 'last_name' => 'Hire',
+            'status' => 'active', 'work_mode' => 'office',
+        ], $overrides);
+    }
+
+    public function test_an_employee_cannot_be_given_another_companys_office_shift_or_manager(): void
+    {
+        $foreign = [
+            'office_id'      => $this->theirs['office']->id,
+            'department_id'  => $this->theirs['department']->id,
+            'designation_id' => $this->theirs['designation']->id,
+            'manager_id'     => $this->theirs['manager']->id,
+            'shift_id'       => $this->theirs['shift']->id,
+        ];
+
+        foreach ($foreign as $field => $id) {
+            $this->actingAs($this->ourAdmin)
+                ->post(route('employees.store'), $this->employeePayload([$field => $id]))
+                ->assertSessionHasErrors($field);
+        }
+
+        $this->assertDatabaseMissing('employees', ['first_name' => 'New', 'last_name' => 'Hire']);
+    }
+
+    public function test_the_same_ids_from_our_own_company_are_accepted(): void
+    {
+        $this->actingAs($this->ourAdmin)
+            ->post(route('employees.store'), $this->employeePayload([
+                'office_id'  => $this->ours['office']->id,
+                'manager_id' => $this->ours['manager']->id,
+                'shift_id'   => $this->ours['shift']->id,
+            ]))
+            ->assertSessionHasNoErrors();
+
+        $this->assertDatabaseHas('employees', [
+            'company_id' => $this->ours['company']->id, 'first_name' => 'New',
+            'manager_id' => $this->ours['manager']->id,
+        ]);
+    }
+
+    public function test_a_department_or_designation_cannot_point_at_another_company(): void
+    {
+        $this->actingAs($this->ourAdmin)
+            ->post(route('departments.store'), ['name' => 'Borrowed', 'shift_id' => $this->theirs['shift']->id])
+            ->assertSessionHasErrors('shift_id');
+
+        $this->actingAs($this->ourAdmin)
+            ->post(route('designations.store'), ['name' => 'Borrowed', 'department_id' => $this->theirs['department']->id])
+            ->assertSessionHasErrors('department_id');
+
+        $this->assertDatabaseMissing('departments', ['name' => 'Borrowed']);
+        $this->assertDatabaseMissing('designations', ['name' => 'Borrowed']);
+    }
+
+    public function test_two_companies_can_each_have_the_same_employee_code_and_email(): void
+    {
+        Employee::create([
+            'company_id' => $this->theirs['company']->id, 'employee_code' => 'EMP-0001',
+            'first_name' => 'Theirs', 'email' => 'same@example.com', 'status' => 'active',
+        ]);
+
+        $this->actingAs($this->ourAdmin)
+            ->post(route('employees.store'), $this->employeePayload([
+                'employee_code' => 'EMP-0001', 'email' => 'same@example.com',
+            ]))
+            ->assertSessionHasNoErrors();
+
+        $this->assertSame(2, Employee::where('employee_code', 'EMP-0001')->count());
+    }
+
+    public function test_a_code_is_still_unique_inside_one_company(): void
+    {
+        $this->actingAs($this->ourAdmin)
+            ->post(route('employees.store'), $this->employeePayload([
+                'employee_code' => $this->ours['employee']->employee_code,
+            ]))
+            ->assertSessionHasErrors('employee_code');
+    }
+
+    public function test_the_generated_code_skips_a_code_already_in_use(): void
+    {
+        // Two employees exist, so the count suggests EMP-0003, which is taken.
+        Employee::create([
+            'company_id' => $this->ours['company']->id, 'employee_code' => 'EMP-0003',
+            'first_name' => 'Typed', 'status' => 'active',
+        ]);
+
+        $this->actingAs($this->ourAdmin)
+            ->post(route('employees.store'), $this->employeePayload())
+            ->assertSessionHasNoErrors();
+
+        $this->assertDatabaseHas('employees', [
+            'company_id' => $this->ours['company']->id, 'first_name' => 'New', 'employee_code' => 'EMP-0004',
+        ]);
+    }
+
+    // -------------------------------------------------------------------------
+    // Shared tables: crash reports, the activity log, the roles editor
+    // -------------------------------------------------------------------------
+
+    private function crash(?int $companyId, string $fingerprint, string $message = 'boom'): \App\Models\CrashReport
+    {
+        return \App\Models\CrashReport::create([
+            'company_id' => $companyId, 'platform' => 'android', 'app_version' => '1.0.0',
+            'exception' => 'StateError', 'message' => $message, 'stack' => '#0',
+            'fingerprint' => $fingerprint, 'occurred_at' => now(),
+        ]);
+    }
+
+    public function test_clearing_crash_reports_never_touches_another_company(): void
+    {
+        $fp = str_repeat('a', 40);
+        $this->crash($this->ours['company']->id, $fp);
+        $theirs = $this->crash($this->theirs['company']->id, $fp);
+        $orphan = $this->crash(null, $fp);
+
+        $this->actingAs($this->ourAdmin)
+            ->delete(route('crashes.destroy'), ['fingerprint' => $fp])
+            ->assertRedirect();
+
+        $this->assertDatabaseHas('crash_reports', ['id' => $theirs->id]);
+        $this->assertDatabaseHas('crash_reports', ['id' => $orphan->id]);
+        $this->assertSame(0, \App\Models\CrashReport::where('company_id', $this->ours['company']->id)->count());
+    }
+
+    public function test_crash_reports_list_only_this_companys(): void
+    {
+        $this->crash($this->theirs['company']->id, str_repeat('b', 40), 'rival-only-crash');
+        $this->crash(null, str_repeat('c', 40), 'platform-only-crash');
+
+        $this->actingAs($this->ourAdmin)->get(route('crashes.index'))
+            ->assertOk()
+            ->assertDontSee('rival-only-crash')
+            ->assertDontSee('platform-only-crash');
+    }
+
+    public function test_the_activity_log_shows_neither_another_company_nor_unattributed_rows(): void
+    {
+        \App\Models\ActivityLog::create([
+            'company_id' => $this->theirs['company']->id, 'event' => 'login_failed',
+            'actor_label' => 'rival-target@test.local',
+        ]);
+        \App\Models\ActivityLog::create([
+            'company_id' => null, 'event' => 'login_failed', 'actor_label' => 'nobody-at-all@test.local',
+        ]);
+        \App\Models\ActivityLog::create([
+            'company_id' => $this->ours['company']->id, 'event' => 'login_failed',
+            'actor_label' => 'our-target@test.local',
+        ]);
+
+        $this->actingAs($this->ourAdmin)->get(route('activity.index'))
+            ->assertOk()
+            ->assertSee('our-target@test.local')
+            ->assertDontSee('rival-target@test.local')
+            ->assertDontSee('nobody-at-all@test.local');
+    }
+
+    public function test_the_shared_roles_cannot_be_edited_once_a_second_company_exists(): void
+    {
+        $hr = \Spatie\Permission\Models\Role::findByName('hr');
+        $before = $hr->permissions->pluck('name')->sort()->values()->all();
+
+        $this->actingAs($this->ourAdmin)
+            ->put(route('roles.update', $hr), ['permissions' => []])
+            ->assertForbidden();
+
+        $this->assertSame($before, $hr->fresh()->permissions->pluck('name')->sort()->values()->all());
+
+        $this->actingAs($this->ourAdmin)->get(route('roles.index'))
+            ->assertOk()
+            ->assertSee('read-only here')
+            ->assertDontSee('Save Permissions');
+    }
+
+    public function test_the_roles_page_counts_only_this_companys_users(): void
+    {
+        // Each company has exactly one admin; a platform-wide count would say 2.
+        $roles = $this->actingAs($this->ourAdmin)->get(route('roles.index'))
+            ->assertOk()
+            ->viewData('roles');
+
+        $this->assertSame(1, $roles->firstWhere('name', 'admin')->users_count);
+    }
 }

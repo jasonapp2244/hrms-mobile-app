@@ -28,11 +28,10 @@ class CrashReportController extends Controller
     {
         $companyId = $this->companyId();
 
-        // Reports from before sign-in carry no company, and they are the ones
-        // worth reading — the app failing to open is its worst failure. Same
-        // reasoning as the failed sign-ins on the activity log.
-        $scope = fn ($q) => $q
-            ->where(fn ($w) => $w->where('company_id', $companyId)->orWhereNull('company_id'));
+        // Only this company's reports. Reports from before sign-in carry no
+        // company and could have come from any customer's staff, so they are
+        // the platform owner's to read (Platform panel), not every company's.
+        $scope = fn ($q) => $q->where('company_id', $companyId);
 
         $fingerprint = $request->query('fingerprint');
 
@@ -62,6 +61,7 @@ class CrashReportController extends Controller
         return view('crashes.index', [
             'groups'    => $groups,
             'platforms' => CrashReport::query()
+                ->where($scope)
                 ->whereNotNull('platform')
                 ->distinct()
                 ->orderBy('platform')
@@ -87,7 +87,8 @@ class CrashReportController extends Controller
         $fingerprint = $data['fingerprint'] ?? null;
         $days        = $data['days'] ?? null;
 
-        $query = CrashReport::query();
+        // A company clears its own reports and nobody else's.
+        $query = CrashReport::where('company_id', $this->companyId());
 
         if ($fingerprint !== null) {
             $query->where('fingerprint', $fingerprint);

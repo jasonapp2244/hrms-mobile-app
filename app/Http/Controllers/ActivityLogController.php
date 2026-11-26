@@ -24,10 +24,13 @@ class ActivityLogController extends Controller
         $companyId = $this->companyId();
 
         $logs = ActivityLog::with('user')
-            // Failed sign-ins have no company — nobody was identified — so they
-            // are pulled in alongside rather than filtered out. Leaving them out
-            // would hide the entries somebody comes to this screen to find.
-            ->where(fn ($q) => $q->where('company_id', $companyId)->orWhereNull('company_id'))
+            // This company's events only. A failed sign-in against an address
+            // that matches no account has no company — it could be aimed at
+            // any customer — so those rows belong to the platform owner's
+            // security log, not to every company's admin. A failed sign-in
+            // against one of *this* company's accounts carries its company_id
+            // and still shows here.
+            ->where('company_id', $companyId)
             ->when($request->filled('event'), fn ($q) => $q->where('event', $request->event))
             ->when($request->filled('user_id'), fn ($q) => $q->where('user_id', $request->user_id))
             ->when($request->filled('from'), fn ($q) => $q->whereDate('created_at', '>=', $request->from))

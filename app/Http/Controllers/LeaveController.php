@@ -30,6 +30,7 @@ class LeaveController extends Controller
 
         $requests = LeaveRequest::with(['employee.department', 'employee.manager', 'leaveType', 'approver', 'managerApprover'])
             ->where('company_id', $companyId)
+            ->tap(fn ($q) => $this->branchScoped($q, 'employee.office_id'))
             ->when($request->filled('status'), fn ($q) => $q->where('status', $request->status))
             ->when($request->filled('leave_type_id'), fn ($q) => $q->where('leave_type_id', $request->leave_type_id))
             ->when($request->filled('department_id'), fn ($q) => $q->whereHas('employee',
@@ -99,6 +100,7 @@ class LeaveController extends Controller
 
         $requests = LeaveRequest::with(['employee.department', 'leaveType'])
             ->where('company_id', $companyId)
+            ->tap(fn ($q) => $this->branchScoped($q, 'employee.office_id'))
             ->whereIn('status', ['approved', 'pending'])
             ->overlapping($start->toDateString(), $end->toDateString())
             ->when($request->filled('department_id'), fn ($q) => $q->whereHas(
@@ -187,5 +189,6 @@ class LeaveController extends Controller
     protected function authoriseCompany(LeaveRequest $leaveRequest): void
     {
         abort_unless($leaveRequest->company_id === $this->companyId(), 403);
+        $this->assertInBranch($leaveRequest->employee?->office_id);
     }
 }

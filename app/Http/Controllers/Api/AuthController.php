@@ -355,12 +355,26 @@ class AuthController extends ApiController
             'name'        => $user->name,
             'email'       => $user->email,
             'roles'       => $user->getRoleNames(),
-            'permissions' => $user->getAllPermissions()->pluck('name'),
+            // Inside the module ceiling the platform owner set for the company:
+            // a permission whose module is off is not held, whatever the role says.
+            'permissions' => $user->getAllPermissions()->pluck('name')
+                ->filter(fn (string $p) => $user->company?->allowsPermission($p) ?? true)
+                ->values(),
             'company'     => $user->company ? [
                 'id'       => $user->company->id,
                 'name'     => $user->company->name,
                 'timezone' => $user->company->tz(),
                 'currency' => $user->company->currency,
+                // SaaS: the company's logo for the app header, its subscription
+                // state (the app shows the pay or inactive screen from these),
+                // and the modules switched on — a tab whose module is off is
+                // not drawn, so a platform switch reaches the app with no update.
+                'logo_url'     => $user->company->logo ? \Illuminate\Support\Facades\Storage::disk('public')->url($user->company->logo) : null,
+                'status'       => $user->company->status,
+                'access'       => $user->company->allowsAccess(),
+                'paid_until'   => $user->company->paid_until?->toIso8601String(),
+                'billing_mode' => $user->company->billing_mode,
+                'modules'      => $user->company->enabledModules(),
             ] : null,
             'employee'    => $employee ? [
                 'id'            => $employee->id,
@@ -399,6 +413,10 @@ class AuthController extends ApiController
 
                 // The employee register. Read-only on the phone.
                 'view_employees' => $user->can('manage-employees'),
+
+                // SaaS: the billing screen and the "Open web panel" button —
+                // the company admin who pays the subscription.
+                'manage_billing' => $user->can('manage-billing'),
             ],
         ];
     }

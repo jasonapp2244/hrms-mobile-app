@@ -61,6 +61,7 @@ class HrLeaveController extends ApiController
         // and HrLeaveDeskTest holds the two to each other.
         $page = LeaveRequest::with(['employee.department', 'employee.office', 'leaveType', 'managerApprover'])
             ->where('company_id', $companyId)
+            ->tap(fn ($q) => $this->branchScoped($q, 'employee.office_id'))
             ->awaitingHr()
             ->orderBy('start_date')
             ->paginate($this->perPage('hr_leave'));
@@ -87,6 +88,7 @@ class HrLeaveController extends ApiController
 
         $page = LeaveRequest::with(['employee.department', 'leaveType', 'approver'])
             ->where('company_id', $companyId)
+            ->tap(fn ($q) => $this->branchScoped($q, 'employee.office_id'))
             ->where('status', '!=', 'pending')
             ->latest('updated_at')
             ->paginate($this->perPage('hr_leave'));
@@ -194,6 +196,8 @@ class HrLeaveController extends ApiController
             403,
             __('api.leave_not_yours'),
         );
+
+        $this->assertInBranch($leaveRequest->employee?->office_id);
     }
 
     /**

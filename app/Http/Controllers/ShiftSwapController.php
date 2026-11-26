@@ -159,7 +159,7 @@ class ShiftSwapController extends Controller
             'You cannot approve a swap you are part of.',
         );
 
-        $team = $manager->subordinates()->pluck('id');
+        $team = app(\App\Services\ManagerScope::class)->query($manager)->pluck('id');
 
         abort_unless(
             $team->contains($swap->requester_id) || $team->contains($swap->target_id),

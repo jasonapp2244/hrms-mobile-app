@@ -33,7 +33,7 @@
 		 error. Saying so plainly is what stops it being reported as a bug. --}}
 	<div class="card">
 		<div class="card-body text-center py-5">
-			<i class="ti ti-users-off fs-1 text-muted d-block mb-3"></i>
+			<i class="ti ti-users-off fs-40 text-muted d-block mb-3"></i>
 			<h5 class="mb-1">Nobody reports to you yet</h5>
 			<p class="text-muted mb-0">
 				Your account has the manager role, but no employee has you set as their
@@ -59,7 +59,7 @@
 	<div class="col-xl-2 col-md-4 col-6 mb-3">
 		<div class="card h-100">
 			<div class="card-body text-center">
-				<i class="ti {{ $tile['icon'] }} fs-3 text-{{ $tile['tone'] }} d-block mb-1"></i>
+				<i class="ti {{ $tile['icon'] }} fs-28 text-{{ $tile['tone'] }} d-block mb-1"></i>
 				<h3 class="mb-0">{{ $tile['value'] }}</h3>
 				<p class="text-muted mb-0 fs-13">{{ $tile['label'] }}</p>
 			</div>
@@ -157,7 +157,7 @@
 							 decision somebody made. --}}
 						<span class="badge bg-warning">Not planned</span>
 					@else
-						<div class="fs-5 fw-semibold">{{ $day['rostered'] }}</div>
+						<div class="fs-20 fw-semibold">{{ $day['rostered'] }}</div>
 						<div class="fs-12 text-muted">on shift</div>
 						@if($day['on_leave'] > 0)
 						<div class="fs-12 text-primary">{{ $day['on_leave'] }} on leave</div>

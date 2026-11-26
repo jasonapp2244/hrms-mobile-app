@@ -72,13 +72,22 @@ class PurgeDemoData extends Command
 
         $keep = array_map('strtoupper', (array) $this->option('keep-employees'));
 
-        $employees = Employee::whereIn('employee_code', array_diff(self::DEMO_CODES, $keep))->get();
+        // The demo codes are only unique inside one company: every customer has
+        // an EMP-0001. So the codes are looked up only in the companies the demo
+        // logins belong to, never across the platform.
+        $demoCompanyIds = User::whereIn('email', self::DEMO_EMAILS)
+            ->whereNotNull('company_id')
+            ->pluck('company_id')->unique()->values()->all() ?: [0];
+
+        $employees = Employee::whereIn('company_id', $demoCompanyIds)
+            ->whereIn('employee_code', array_diff(self::DEMO_CODES, $keep))->get();
 
         // A spared employee keeps their login. Deleting it would leave an
         // employee record nobody can sign in as — and since EMP-0001 is the
         // manager the seeder puts everyone else under, that means a team whose
         // leave nobody can approve.
-        $sparedUserIds = Employee::whereIn('employee_code', $keep)
+        $sparedUserIds = Employee::whereIn('company_id', $demoCompanyIds)
+            ->whereIn('employee_code', $keep)
             ->whereNotNull('user_id')
             ->pluck('user_id')
             ->all();
@@ -96,7 +105,9 @@ class PurgeDemoData extends Command
 
         $employeeIds = $employees->pluck('id')->all();
 
-        $seededLogs = AttendanceLog::where('source', self::SEEDED_SOURCE)->count();
+        $seededLogs = AttendanceLog::where('source', self::SEEDED_SOURCE)
+            ->whereIn('employee_id', Employee::whereIn('company_id', $demoCompanyIds)->select('id'))
+            ->count();
 
         // The number that matters. Rows nobody asked to delete, which the
         // foreign keys will take anyway because they hang off a demo employee.
@@ -143,8 +154,10 @@ class PurgeDemoData extends Command
         }
 
         try {
-            DB::transaction(function () use ($employees, $users, $companies) {
-                AttendanceLog::where('source', self::SEEDED_SOURCE)->delete();
+            DB::transaction(function () use ($employees, $users, $companies, $demoCompanyIds) {
+                AttendanceLog::where('source', self::SEEDED_SOURCE)
+                    ->whereIn('employee_id', Employee::whereIn('company_id', $demoCompanyIds)->select('id'))
+                    ->delete();
 
                 // Break the reporting line first. The column is SET NULL on
                 // delete, but doing it explicitly keeps the intent visible and

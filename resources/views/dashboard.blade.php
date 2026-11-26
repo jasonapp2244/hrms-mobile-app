@@ -64,6 +64,7 @@
 @endpush
 
 @section('content')
+@include('partials.setup-checklist')
 <div class="d-md-flex d-block align-items-center justify-content-between page-breadcrumb mb-3">
 	<div class="my-auto mb-2">
 		<h2 class="mb-1">Dashboard</h2>

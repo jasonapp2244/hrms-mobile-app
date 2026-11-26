@@ -20,10 +20,34 @@ use Illuminate\Support\Collection;
  */
 class ReportService
 {
+    /**
+     * Branches the report is limited to (SaaS 4b). Null = no limit.
+     * Set through forOffices(), never directly.
+     *
+     * @var array<int, int>|null
+     */
+    protected ?array $branchOffices = null;
+
     public function __construct(
         protected LeaveService $leave,
         protected AttendanceService $attendance,
     ) {}
+
+    /**
+     * The same service, limited to these offices — the branches a branch-limited
+     * HR user manages. A copy rather than a setter: the scheduled-report command
+     * runs one service across many subscriptions, and a limit left behind by one
+     * would quietly shrink the next one's report.
+     *
+     * @param  array<int, int>|null  $officeIds  null = the whole company
+     */
+    public function forOffices(?array $officeIds): static
+    {
+        $copy = clone $this;
+        $copy->branchOffices = $officeIds === null ? null : array_values(array_map('intval', $officeIds));
+
+        return $copy;
+    }
 
     /**
      * Overtime report (A4.14) — worked time beyond schedule, per employee.
@@ -40,6 +64,7 @@ class ReportService
         $employees = Employee::with(['department.shift', 'office', 'shiftOverride', 'shiftAssignments.shift'])
             ->where('company_id', $companyId)->active()
             ->when($officeId, fn ($q) => $q->where('office_id', $officeId))
+            ->when($this->branchOffices !== null, fn ($q) => $q->whereIn('office_id', $this->branchOffices))
             // See employeeStats: null is everybody, [] is nobody.
             ->when($employeeIds !== null, fn ($q) => $q->whereIn('id', $employeeIds))
             ->get();
@@ -148,6 +173,7 @@ class ReportService
 
         $employees = Employee::where('company_id', $companyId)->active()
             ->when($officeId, fn ($q) => $q->where('office_id', $officeId))
+            ->when($this->branchOffices !== null, fn ($q) => $q->whereIn('office_id', $this->branchOffices))
             // See employeeStats: null is everybody, [] is nobody.
             ->when($employeeIds !== null, fn ($q) => $q->whereIn('id', $employeeIds))
             ->get();
@@ -275,6 +301,7 @@ class ReportService
         $employees = Employee::with(['department', 'office'])
             ->where('company_id', $companyId)->active()
             ->when($officeId, fn ($q) => $q->where('office_id', $officeId))
+            ->when($this->branchOffices !== null, fn ($q) => $q->whereIn('office_id', $this->branchOffices))
             ->get();
 
         $types = LeaveType::where('company_id', $companyId)->active()->orderBy('name')->get();
@@ -459,6 +486,7 @@ class ReportService
         $employees = Employee::with(['department.shift', 'office', 'shiftOverride', 'shiftAssignments.shift'])
             ->where('company_id', $companyId)->active()
             ->when($officeId, fn ($q) => $q->where('office_id', $officeId))
+            ->when($this->branchOffices !== null, fn ($q) => $q->whereIn('office_id', $this->branchOffices))
             ->orderBy('employee_code')
             ->get();
 
@@ -816,6 +844,7 @@ class ReportService
         $employees = Employee::with(['department', 'office'])
             ->where('company_id', $companyId)->active()
             ->when($officeId, fn ($q) => $q->where('office_id', $officeId))
+            ->when($this->branchOffices !== null, fn ($q) => $q->whereIn('office_id', $this->branchOffices))
             // Null is "everybody", an array is exactly those — including the
             // empty array, which must mean nobody rather than everybody. A
             // manager with no reports asking for a report gets an empty one,
@@ -890,6 +919,7 @@ class ReportService
         $ids = Employee::where('company_id', $companyId)
             ->active()
             ->when($officeId, fn ($q) => $q->where('office_id', $officeId))
+            ->when($this->branchOffices !== null, fn ($q) => $q->whereIn('office_id', $this->branchOffices))
             ->when($departmentId, fn ($q) => $q->where('department_id', $departmentId))
             ->when($search, function ($q) use ($search) {
                 $like = '%' . $search . '%';

@@ -141,7 +141,7 @@ class LeaveRequestSubmitted extends Notification implements ShouldQueue
     {
         $request = $this->leaveRequest;
 
-        return (new MailMessage)
+        return \App\Support\MailBrand::message($notifiable)
             ->subject(__('notifications.leave_submitted.subject', [
                 'name' => $request->employee?->full_name,
             ]))

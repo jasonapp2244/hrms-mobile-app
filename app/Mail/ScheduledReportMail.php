@@ -57,7 +57,11 @@ class ScheduledReportMail extends Mailable implements ShouldQueue
 
     public function envelope(): Envelope
     {
+        // SaaS: sent in the company's name (the address stays the platform's).
+        $brand = \App\Support\MailBrand::for($this->subscription->company);
+
         return new Envelope(
+            from: new \Illuminate\Mail\Mailables\Address((string) config('mail.from.address'), $brand['name']),
             subject: __('notifications.scheduled_report.subject', [
                 'title' => $this->reportTitle,
                 'from'  => $this->periodFrom,
@@ -68,7 +72,10 @@ class ScheduledReportMail extends Mailable implements ShouldQueue
 
     public function content(): Content
     {
-        return new Content(markdown: 'emails.scheduled-report');
+        return new Content(
+            markdown: 'emails.scheduled-report',
+            with: ['brand' => \App\Support\MailBrand::for($this->subscription->company)],
+        );
     }
 
     /** @return array<int, Attachment> */

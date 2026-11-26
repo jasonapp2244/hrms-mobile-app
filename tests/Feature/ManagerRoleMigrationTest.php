@@ -130,7 +130,10 @@ class ManagerRoleMigrationTest extends TestCase
     {
         $this->seed(RolePermissionSeeder::class);
 
-        $admin = \App\Models\User::factory()->create();
+        // The roles screen is company-scoped now (it lists the company's own
+        // roles beside the built-in ones), so the admin needs a company.
+        $company = \App\Models\Company::create(['name' => 'Acme', 'timezone' => 'UTC', 'currency' => 'USD']);
+        $admin = \App\Models\User::factory()->create(['company_id' => $company->id]);
         $admin->assignRole('admin');
 
         $response = $this->actingAs($admin)->get(route('roles.index'));

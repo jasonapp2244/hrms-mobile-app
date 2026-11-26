@@ -86,7 +86,7 @@ class DocumentExpiring extends Notification implements ShouldQueue
         $employee = $this->document->employee;
         $expired = $this->document->hasExpired();
 
-        return (new MailMessage())
+        return \App\Support\MailBrand::message($notifiable)
             ->subject(__(
                 $expired
                     ? 'notifications.document_expiring.subject_expired'

@@ -32,6 +32,8 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
+        \Laravel\Cashier\Cashier::ignoreRoutes();
+
         // Carry queued notifications in our own job class rather than the
         // framework's. The queue reads deleteWhenMissingModels and backoff off
         // the *job*, never off the notification, so settings placed on a
@@ -74,6 +76,17 @@ class AppServiceProvider extends ServiceProvider
     {
         $this->forceHttpsWhenConfigured();
 
+        // The Stripe customer is the company, not a user (SaaS billing). Its
+        // webhook route is registered in routes/web.php, outside the session
+        // middleware, rather than by Cashier.
+        \Laravel\Cashier\Cashier::useCustomerModel(\App\Models\Company::class);
+
+        // `@module('leave') … @endmodule`: draw a link only while the platform
+        // owner has the module on for the signed-in user's company. The routes
+        // are closed by the `module:` middleware either way; this keeps menus
+        // from offering a page that answers 403.
+        \Illuminate\Support\Facades\Blade::if('module', fn (string $module) => auth()->user()?->company?->moduleEnabled($module) ?? true);
+
         $this->registerPushChannel();
 
         // Mail lines carry text people typed: a leave reason goes to the
@@ -113,6 +126,12 @@ class AppServiceProvider extends ServiceProvider
     protected function recordAuthenticationEvents(): void
     {
         Event::listen(function (Login $event) {
+            // The platform owner's panel has its own accounts (PlatformAdmin);
+            // the company audit trail is for company users only.
+            if (! $event->user instanceof User || session()->has(\App\Http\Middleware\EnforceViewAsReadOnly::KEY)) {
+                return;
+            }
+
             ActivityLog::record(
                 event: ActivityLog::LOGIN,
                 description: 'Signed in from ' . self::doorName($event->guard),
@@ -123,7 +142,7 @@ class AppServiceProvider extends ServiceProvider
         Event::listen(function (Logout $event) {
             // Null on a session that had already expired server-side; there is
             // nobody to attribute it to and nothing worth recording.
-            if ($event->user) {
+            if ($event->user instanceof User && ! session()->has(\App\Http\Middleware\EnforceViewAsReadOnly::KEY)) {
                 ActivityLog::record(
                     event: ActivityLog::LOGOUT,
                     actor: $event->user,
@@ -150,11 +169,18 @@ class AppServiceProvider extends ServiceProvider
         });
 
         Event::listen(function (Lockout $event) {
+            $email = (string) $event->request->input('email', 'unknown');
+
             ActivityLog::record(
                 event: ActivityLog::LOCKOUT,
                 description: 'Too many failed attempts — further tries refused for a while',
-                actorLabel: (string) $event->request->input('email', 'unknown'),
+                actorLabel: $email,
                 request: $event->request,
+                // Filed under the company that owns the address, so that
+                // company's Security panel counts the attack on its own staff.
+                // An address matching nobody stays unattributed: the platform
+                // owner's security log, not any one customer's.
+                companyId: ($owner = User::where('email', $email)->value('company_id')) !== null ? (int) $owner : null,
             );
         });
 

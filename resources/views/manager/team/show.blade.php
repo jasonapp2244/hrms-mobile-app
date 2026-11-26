@@ -85,7 +85,7 @@
 					<div class="col-md-4 col-6">
 						<div class="border rounded p-2 text-center">
 							<div class="fs-13 text-muted">{{ $row['type']->name }}</div>
-							<div class="fs-5 fw-semibold">{{ rtrim(rtrim(number_format($row['balance']->available, 1), '0'), '.') }}</div>
+							<div class="fs-20 fw-semibold">{{ rtrim(rtrim(number_format($row['balance']->available, 1), '0'), '.') }}</div>
 							<div class="fs-12 text-muted">days left</div>
 						</div>
 					</div>

@@ -54,6 +54,9 @@
 		<button type="submit" class="btn btn-primary w-100">Sign In</button>
 	</div>
 
+	{{-- SaaS: a new customer starts here. --}}
+	<p class="text-center mb-0">New to {{ config('app.name') }}? <a href="{{ route('signup') }}" class="link-primary fw-medium">Create a company account</a></p>
+
 	{{--
 		One-click sign-in for demos and role testing.
 

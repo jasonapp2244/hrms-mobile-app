@@ -115,6 +115,11 @@ class ReportSubscriptionController extends Controller
             ]);
         }
 
+        // SaaS 4b: a branch-limited user may only schedule their own branches.
+        if (($data['office_id'] ?? null) !== null) {
+            $this->assertInBranch((int) $data['office_id']);
+        }
+
         $data['recipients'] = $recipients->all();
         $data['is_active'] = $request->boolean('is_active');
 

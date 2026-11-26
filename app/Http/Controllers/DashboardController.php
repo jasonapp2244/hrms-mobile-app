@@ -49,18 +49,19 @@ class DashboardController extends Controller
 
         // Shared by the tiles and the donut, so showing both costs one summary.
         $summary = ($show('tiles') || $show('attendance_donut'))
-            ? $this->attendance->daySummary($companyId)
+            ? $this->attendance->daySummary($companyId, null, $this->branchOffices())
             : null;
 
         // Shared by the live board and the donut's absentee list.
         $live = ($show('who_is_in') || $show('attendance_donut'))
-            ? $this->attendance->whoIsIn($companyId)
+            ? $this->attendance->whoIsIn($companyId, null, $this->branchOffices())
             : null;
 
         // The banner is not a panel: it is the page's heading, so it is always
         // drawn — but it is two counts, not two panels' worth of queries.
         $data['welcome'] = [
-            'leave'           => LeaveRequest::where('company_id', $companyId)->pending()->count(),
+            'leave'           => LeaveRequest::where('company_id', $companyId)
+                ->tap(fn ($q) => $this->branchScoped($q, 'employee.office_id'))->pending()->count(),
             'regularisations' => AttendanceRegularisation::where('company_id', $companyId)
                 ->where('status', 'pending')->count(),
             'now'             => $this->companyNow(),
@@ -73,11 +74,12 @@ class DashboardController extends Controller
         if ($show('tiles')) {
             $previous = $this->previousWorkingDay($companyId);
             $before = $previous
-                ? $this->attendance->daySummary($companyId, $previous->toDateString())
+                ? $this->attendance->daySummary($companyId, $previous->toDateString(), $this->branchOffices())
                 : null;
 
             $data['stats'] = [
-                'employees'   => Employee::where('company_id', $companyId)->active()->count(),
+                'employees'   => Employee::where('company_id', $companyId)
+                    ->tap(fn ($q) => $this->branchScoped($q))->active()->count(),
                 'departments' => Department::where('company_id', $companyId)->count(),
                 'offices'     => Office::where('company_id', $companyId)->count(),
                 'present'     => $summary['present'],
@@ -154,6 +156,7 @@ class DashboardController extends Controller
                 // somebody is about to chase.
                 'requests'        => LeaveRequest::with(['employee', 'leaveType'])
                     ->where('company_id', $companyId)
+                    ->tap(fn ($q) => $this->branchScoped($q, 'employee.office_id'))
                     ->pending()
                     ->orderBy('created_at')
                     ->limit(5)
@@ -182,6 +185,7 @@ class DashboardController extends Controller
         if ($show('recent_activity')) {
             $data['recent'] = AttendanceLog::with(['employee', 'office'])
                 ->where('company_id', $companyId)
+                ->tap(fn ($q) => $this->branchScoped($q, 'employee.office_id'))
                 ->latest('scanned_at')
                 ->limit(10)
                 ->get();
@@ -191,11 +195,10 @@ class DashboardController extends Controller
             $staff = User::where('company_id', $companyId)->where('is_active', true)->get();
 
             // The same scope the activity log itself uses: this company's
-            // events, plus the ones nobody can attribute — a guess at an
-            // address that matches no account belongs to no company, and
-            // hiding it would hide the most common attack there is. Another
-            // company's attributed events are theirs, not ours.
-            $mine = fn ($q) => $q->where('company_id', $companyId)->orWhereNull('company_id');
+            // events only. Unattributed ones (a guess at an address matching
+            // no account) could target any customer and are the platform
+            // owner's to watch.
+            $mine = fn ($q) => $q->where('company_id', $companyId);
 
             $data['security'] = [
                 'failed_24h' => ActivityLog::where($mine)->where('event', ActivityLog::LOGIN_FAILED)
@@ -286,6 +289,7 @@ class DashboardController extends Controller
     protected function weekFigures(int $companyId, string $from, string $to): array
     {
         $ins = AttendanceLog::where('company_id', $companyId)
+            ->tap(fn ($q) => $this->branchScoped($q, 'employee.office_id'))
             ->forDates($from, $to)
             ->where('type', 'in')
             ->get(['employee_id', 'work_date', 'status']);
@@ -293,7 +297,8 @@ class DashboardController extends Controller
         $present = $ins->map(fn ($log) => $log->employee_id . '|' . $log->work_date->toDateString())
             ->unique()->count();
 
-        $headcount = Employee::where('company_id', $companyId)->active()->count();
+        $headcount = Employee::where('company_id', $companyId)
+            ->tap(fn ($q) => $this->branchScoped($q))->active()->count();
         $workingDays = count($this->leave->workingDatesBetween(
             \App\Models\Company::find($companyId), $from, $to,
         ));
@@ -325,6 +330,7 @@ class DashboardController extends Controller
         $today = $this->companyNow();
 
         $byDay = AttendanceLog::where('company_id', $companyId)
+            ->tap(fn ($q) => $this->branchScoped($q, 'employee.office_id'))
             ->forDates($today->copy()->subDays($days - 1)->toDateString(), $today->toDateString())
             ->where('type', 'in')
             ->orderBy('scanned_at')
@@ -389,6 +395,7 @@ class DashboardController extends Controller
 
         $logs = AttendanceLog::with(['employee.department', 'employee.company'])
             ->where('company_id', $companyId)
+            ->tap(fn ($q) => $this->branchScoped($q, 'employee.office_id'))
             ->forDates($today, $today)
             ->where('type', 'in')
             ->orderBy('scanned_at')
@@ -414,12 +421,13 @@ class DashboardController extends Controller
     protected function headcountByDepartment(int $companyId): array
     {
         $departments = Department::where('company_id', $companyId)
-            ->withCount(['employees as headcount' => fn ($q) => $q->active()])
+            ->withCount(['employees as headcount' => fn ($q) => $this->branchScoped($q->active())])
             ->orderByDesc('headcount')
             ->orderBy('name')
             ->get(['id', 'name']);
 
-        $unassigned = Employee::where('company_id', $companyId)->active()->whereNull('department_id')->count();
+        $unassigned = Employee::where('company_id', $companyId)
+            ->tap(fn ($q) => $this->branchScoped($q))->active()->whereNull('department_id')->count();
 
         return [
             'departments' => $departments,
@@ -443,6 +451,7 @@ class DashboardController extends Controller
         return [
             'leave' => LeaveRequest::with(['employee', 'leaveType'])
                 ->where('company_id', $companyId)
+                ->tap(fn ($q) => $this->branchScoped($q, 'employee.office_id'))
                 ->approved()
                 ->overlapping($today->toDateString(), $today->copy()->addDays(14)->toDateString())
                 ->orderBy('start_date')
@@ -459,6 +468,7 @@ class DashboardController extends Controller
 
         return Employee::with('department')
             ->where('company_id', $companyId)
+            ->tap(fn ($q) => $this->branchScoped($q))
             ->active()
             ->whereNotNull('date_of_birth')
             ->whereMonth('date_of_birth', $today->month)

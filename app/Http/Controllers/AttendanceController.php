@@ -24,7 +24,7 @@ class AttendanceController extends Controller
         $summary = $this->attendance->daySummary($companyId);
 
         $recent = AttendanceLog::with(['employee', 'office'])
-            ->whereHas('employee', fn ($q) => $q->where('company_id', $companyId))
+            ->whereHas('employee', fn ($q) => $this->branchScoped($q->where('company_id', $companyId)))
             ->latest('scanned_at')
             ->limit(15)
             ->get();
@@ -61,7 +61,7 @@ class AttendanceController extends Controller
         $companyId = $this->companyId();
 
         $logs = AttendanceLog::with(['employee', 'office'])
-            ->whereHas('employee', fn ($q) => $q->where('company_id', $companyId))
+            ->whereHas('employee', fn ($q) => $this->branchScoped($q->where('company_id', $companyId)))
             // Voided punches are hidden by a global scope. Shown here on request
             // so HR can see what was struck out and why — the trail is worth
             // nothing if the only screen that lists punches cannot display it.
@@ -175,7 +175,7 @@ class AttendanceController extends Controller
         $to   = $dates['to'] ?? $this->companyNow()->toDateString();
 
         $logs = AttendanceLog::with(['employee', 'office'])
-            ->whereHas('employee', fn ($q) => $q->where('company_id', $companyId))
+            ->whereHas('employee', fn ($q) => $this->branchScoped($q->where('company_id', $companyId)))
             ->forDates($from, $to)
             ->when($request->filled('office_id'), fn ($q) => $q->where('office_id', $request->office_id))
             ->latest('scanned_at')

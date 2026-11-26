@@ -25,7 +25,7 @@ class DepartmentController extends Controller
         $data = $request->validate([
             'name' => 'required|string|max:150',
             'code' => 'nullable|string|max:50',
-            'shift_id' => 'nullable|exists:shifts,id',
+            'shift_id' => ['nullable', $this->ownedExists('shifts')],
             'description' => 'nullable|string',
         ]);
         $data['company_id'] = $this->companyId();
@@ -40,7 +40,7 @@ class DepartmentController extends Controller
         $data = $request->validate([
             'name' => 'required|string|max:150',
             'code' => 'nullable|string|max:50',
-            'shift_id' => 'nullable|exists:shifts,id',
+            'shift_id' => ['nullable', $this->ownedExists('shifts')],
             'description' => 'nullable|string',
             'is_active' => 'nullable|boolean',
         ]);

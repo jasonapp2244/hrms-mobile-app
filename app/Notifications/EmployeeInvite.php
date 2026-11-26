@@ -52,7 +52,10 @@ class EmployeeInvite extends Notification implements ShouldQueue
         // Two views rather than one markdown template: the QR is embedded in
         // the HTML part only. A markdown mail renders its template twice, and
         // embedding from both would attach the picture twice.
-        return (new MailMessage)
+        // SaaS: From and header in the employer's name, with their logo.
+        $brand = \App\Support\MailBrand::for($notifiable->company);
+
+        return \App\Support\MailBrand::message($notifiable)
             ->subject(__('notifications.employee_invite.subject', ['app' => $app]))
             ->view(
                 ['html' => 'emails.employee-invite', 'text' => 'emails.employee-invite-text'],
@@ -66,6 +69,7 @@ class EmployeeInvite extends Notification implements ShouldQueue
                     'androidUrl' => config('mobile.store_url.android'),
                     'iosUrl'     => config('mobile.store_url.ios'),
                     'resetUrl'   => route('password.request'),
+                    'brand'      => $brand,
                 ],
             );
     }

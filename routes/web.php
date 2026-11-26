@@ -4,6 +4,8 @@ use App\Http\Controllers\ActivityLogController;
 use App\Http\Controllers\AnnouncementController;
 use App\Http\Controllers\CrashReportController;
 use App\Http\Controllers\AttendanceController;
+use App\Http\Controllers\BillingController;
+use App\Http\Controllers\SignupController;
 use App\Http\Controllers\AttendanceHistoryController;
 use App\Http\Controllers\Auth\LoginController;
 use App\Http\Controllers\Auth\PasswordResetController;
@@ -73,6 +75,44 @@ Route::middleware('guest')->group(function () {
         ->middleware('throttle:10,1')->name('two-factor.verify');
 });
 Route::post('logout', [LoginController::class, 'logout'])->middleware('auth')->name('logout');
+
+// ---- SaaS: sign-up, billing, and the held-company page ----
+// Self-service "Create company account" (no free trial: the company is
+// created pending payment and the owner lands on Billing). Guest only. The
+// limits are on the two POSTs — one mails a code to whatever address is
+// typed, the other checks a code — never on the pages: a limiter on a GET
+// locks somebody out for opening the form a few times.
+Route::middleware('guest')->group(function () {
+    Route::get('signup', [SignupController::class, 'show'])->name('signup');
+    Route::post('signup', [SignupController::class, 'start'])->middleware('throttle:6,1')->name('signup.start');
+    Route::get('signup/verify', [SignupController::class, 'showVerify'])->name('signup.verify');
+    Route::post('signup/verify', [SignupController::class, 'verify'])->middleware('throttle:10,1')->name('signup.confirm');
+});
+
+// The app's one-time "Open web panel" link (signed, two minutes, single use).
+Route::get('panel/enter', [SignupController::class, 'enter'])
+    ->middleware(['signed', 'throttle:10,1'])->name('panel.enter');
+
+// Where Stripe sends a payer back from the app. The phone opens the app on
+// this verified link; a browser gets the page. Public: it decides nothing.
+Route::get('app/billing/done', [BillingController::class, 'done'])->name('billing.done');
+
+// The company admin's Billing page. Outside the admin|hr group so it stays
+// reachable while the company is held (EnsureCompanyActive lets billing.* by).
+Route::middleware(['auth', 'permission:manage-billing'])->prefix('billing')->name('billing.')->group(function () {
+    Route::get('/', [BillingController::class, 'show'])->name('show');
+    Route::post('subscribe', [BillingController::class, 'subscribe'])->name('subscribe');
+    Route::post('pay', [BillingController::class, 'pay'])->name('pay');
+    Route::post('portal', [BillingController::class, 'portal'])->name('portal');
+    // Add employees / change plan: a confirm page with today's amount, then pay.
+    Route::get('change', [BillingController::class, 'confirmChange'])->name('change');
+    Route::post('change', [BillingController::class, 'change'])->middleware('throttle:10,1')->name('change.apply');
+    Route::get('export', [BillingController::class, 'export'])->middleware('throttle:6,1')->name('export');
+});
+
+// What a held company's staff see instead of the dashboard.
+Route::get('account-inactive', fn () => view('company.inactive', ['company' => auth()->user()?->company]))
+    ->middleware('auth')->name('company.inactive');
 
 // ---- The office QR screen (A4.21) ----
 // No sign-in, by design: the tablet on the wall belongs to nobody. Both routes
@@ -155,9 +195,11 @@ Route::middleware(['auth', 'role:employee|manager'])->prefix('employee')->name('
     // Own leave: balances, apply, withdraw. Every action is scoped to the
     // signed-in employee inside the controller, so no permission is needed —
     // holding the employee role is the authorisation.
-    Route::get('leave', [LeaveRequestController::class, 'index'])->name('leave.index');
-    Route::post('leave', [LeaveRequestController::class, 'store'])->name('leave.store');
-    Route::post('leave/{leaveRequest}/cancel', [LeaveRequestController::class, 'cancel'])->name('leave.cancel');
+    Route::middleware('module:leave')->group(function () {
+        Route::get('leave', [LeaveRequestController::class, 'index'])->name('leave.index');
+        Route::post('leave', [LeaveRequestController::class, 'store'])->name('leave.store');
+        Route::post('leave/{leaveRequest}/cancel', [LeaveRequestController::class, 'cancel'])->name('leave.cancel');
+    });
 
     // Own attendance corrections (A4.13). Raising one changes nothing by
     // itself; it asks HR to apply a correction. Scoped to the signed-in
@@ -169,7 +211,7 @@ Route::middleware(['auth', 'role:employee|manager'])->prefix('employee')->name('
     // Shift swaps. Requesting, accepting and withdrawing are open to any
     // employee — each action is scoped to the record in the controller, since
     // being named on a swap is what authorises acting on it.
-    Route::prefix('swaps')->name('swaps.')->group(function () {
+    Route::prefix('swaps')->name('swaps.')->middleware('module:shifts')->group(function () {
         Route::get('/', [ShiftSwapController::class, 'index'])->name('index');
         Route::post('/', [ShiftSwapController::class, 'store'])->name('store');
         Route::post('{swap}/accept', [ShiftSwapController::class, 'accept'])->name('accept');
@@ -239,7 +281,8 @@ Route::middleware(['auth', 'role:manager', 'permission:view-team'])
 // ---- Staff dashboard (admin + HR only) ----
 // Locked to staff roles so an employee-role account can never reach the admin
 // app or any company-wide data, even where it shares a permission.
-Route::middleware(['auth', 'role:admin|hr'])->group(function () {
+// `staff` = admin, HR, or a company's own role (App\Http\Middleware\EnsureStaff).
+Route::middleware(['auth', 'staff'])->group(function () {
 
     Route::get('dashboard', [DashboardController::class, 'index'])
         ->middleware('permission:view-dashboard')->name('dashboard');
@@ -372,6 +415,7 @@ Route::middleware(['auth', 'role:admin|hr'])->group(function () {
         Route::post('employees/{employee}/account/link', [EmployeeAccountController::class, 'link'])->name('employees.account.link');
         Route::post('employees/{employee}/account/password', [EmployeeAccountController::class, 'resetPassword'])->name('employees.account.password');
         Route::post('employees/{employee}/account/role', [EmployeeAccountController::class, 'updateRole'])->name('employees.account.role');
+        Route::post('employees/{employee}/account/branches', [EmployeeAccountController::class, 'updateBranches'])->name('employees.account.branches');
         Route::post('employees/{employee}/account/toggle', [EmployeeAccountController::class, 'toggleActive'])->name('employees.account.toggle');
         // The welcome email with the one-time app sign-in code (A4.21).
         Route::post('employees/{employee}/account/invite', [EmployeeAccountController::class, 'invite'])->name('employees.account.invite');
@@ -459,6 +503,8 @@ Route::middleware(['auth', 'role:admin|hr'])->group(function () {
     Route::middleware('permission:manage-roles')->group(function () {
         Route::get('roles', [RoleController::class, 'index'])->name('roles.index');
         Route::put('roles/{role}', [RoleController::class, 'update'])->name('roles.update');
+        Route::post('roles', [RoleController::class, 'store'])->name('roles.store');
+        Route::delete('roles/{role}', [RoleController::class, 'destroy'])->name('roles.destroy');
     });
     Route::get('settings', [SettingsController::class, 'index'])->middleware('permission:manage-settings')->name('settings.index');
 
@@ -488,5 +534,92 @@ Route::middleware(['auth', 'role:admin|hr'])->group(function () {
         // anybody's attendance.
         Route::get('crashes', [CrashReportController::class, 'index'])->name('crashes.index');
         Route::delete('crashes', [CrashReportController::class, 'destroy'])->name('crashes.destroy');
+    });
+});
+
+// ---- SaaS: Stripe webhook ----
+// Cashier's own controller (it verifies the signature with
+// STRIPE_WEBHOOK_SECRET and keeps the subscriptions table in step);
+// App\Listeners\SyncCompanyFromStripe moves the company's status from the
+// same event. Registered here rather than by Cashier so it sits outside CSRF.
+// The signature is required even when the secret is missing (Cashier would
+// then skip the check): see App\Http\Middleware\RequireStripeWebhookSignature.
+Route::post('stripe/webhook', [\Laravel\Cashier\Http\Controllers\WebhookController::class, 'handleWebhook'])
+    ->middleware(\App\Http\Middleware\RequireStripeWebhookSignature::class)
+    ->withoutMiddleware([\Illuminate\Foundation\Http\Middleware\ValidateCsrfToken::class])
+    ->name('cashier.webhook');
+
+// ---- SaaS: verified app links ----
+// What lets https://<this host>/app/billing/done open the KEMP app after a
+// Stripe payment instead of a browser tab. Each file is served only once the
+// matching value is configured; until then it is a plain 404, which phones
+// treat as "no app link" and open the browser page.
+Route::get('.well-known/assetlinks.json', function () {
+    $fingerprints = array_filter(array_map('trim', explode(',', (string) config('billing.app_links.android_sha256'))));
+    abort_if($fingerprints === [], 404);
+
+    return response()->json([[
+        'relation' => ['delegate_permission/common.handle_all_urls'],
+        'target'   => [
+            'namespace'                => 'android_app',
+            'package_name'             => config('billing.app_links.android_package'),
+            'sha256_cert_fingerprints' => array_values($fingerprints),
+        ],
+    ]]);
+})->name('app-links.android');
+
+Route::get('.well-known/apple-app-site-association', function () {
+    $appId = config('billing.app_links.ios_app_id');
+    abort_unless($appId, 404);
+
+    return response()->json([
+        'applinks' => ['details' => [['appIDs' => [$appId], 'components' => [['/' => '/app/billing/done*']]]]],
+    ]);
+})->name('app-links.ios');
+
+// ---- SaaS: the platform owner's panel ----
+// Its own guard (`platform`), so nothing here is reachable with a company
+// login and no company screen is reachable with a platform one.
+Route::prefix('platform')->name('platform.')->group(function () {
+    // The controller counts failed passwords and codes per account itself
+    // (5, then a pause); this is the ceiling per address on top. Not on the
+    // GETs — opening the page is not an attempt.
+    Route::middleware('guest:platform')->group(function () {
+        Route::get('login', [\App\Http\Controllers\Platform\AuthController::class, 'showLogin'])->name('login');
+        Route::post('login', [\App\Http\Controllers\Platform\AuthController::class, 'login'])->middleware('throttle:20,1')->name('login.attempt');
+        Route::get('two-factor', [\App\Http\Controllers\Platform\AuthController::class, 'showTwoFactor'])->name('two-factor');
+        Route::post('two-factor', [\App\Http\Controllers\Platform\AuthController::class, 'verifyTwoFactor'])->middleware('throttle:20,1')->name('two-factor.verify');
+    });
+
+    Route::middleware('auth:platform')->group(function () {
+        Route::post('logout', [\App\Http\Controllers\Platform\AuthController::class, 'logout'])->name('logout');
+
+        Route::get('/', fn () => redirect()->route('platform.companies.index'))->name('home');
+        Route::get('companies', [\App\Http\Controllers\Platform\CompanyController::class, 'index'])->name('companies.index');
+        Route::get('companies/create', [\App\Http\Controllers\Platform\CompanyController::class, 'create'])->name('companies.create');
+        Route::post('companies', [\App\Http\Controllers\Platform\CompanyController::class, 'store'])->name('companies.store');
+        Route::get('companies/{company}', [\App\Http\Controllers\Platform\CompanyController::class, 'show'])->name('companies.show');
+        Route::post('companies/{company}/complimentary', [\App\Http\Controllers\Platform\CompanyController::class, 'complimentary'])->name('companies.complimentary');
+        Route::post('companies/{company}/suspend', [\App\Http\Controllers\Platform\CompanyController::class, 'suspend'])->name('companies.suspend');
+        Route::post('companies/{company}/reactivate', [\App\Http\Controllers\Platform\CompanyController::class, 'reactivate'])->name('companies.reactivate');
+        Route::put('companies/{company}/modules', [\App\Http\Controllers\Platform\CompanyController::class, 'modules'])->name('companies.modules');
+        Route::put('companies/{company}/deal', [\App\Http\Controllers\Platform\CompanyController::class, 'deal'])->name('companies.deal');
+        Route::post('companies/{company}/payments', [\App\Http\Controllers\Platform\PaymentController::class, 'storeManual'])->name('companies.payments.store');
+
+        // Plans (price per employee per year, employee limit) and every payment.
+        Route::get('plans', [\App\Http\Controllers\Platform\PlanController::class, 'index'])->name('plans.index');
+        Route::get('plans/create', [\App\Http\Controllers\Platform\PlanController::class, 'create'])->name('plans.create');
+        Route::post('plans', [\App\Http\Controllers\Platform\PlanController::class, 'store'])->name('plans.store');
+        Route::get('plans/{plan}/edit', [\App\Http\Controllers\Platform\PlanController::class, 'edit'])->name('plans.edit');
+        Route::put('plans/{plan}', [\App\Http\Controllers\Platform\PlanController::class, 'update'])->name('plans.update');
+        Route::get('payments', [\App\Http\Controllers\Platform\PaymentController::class, 'index'])->name('payments.index');
+        Route::get('payments/export', [\App\Http\Controllers\Platform\PaymentController::class, 'export'])->name('payments.export');
+        Route::post('companies/{company}/view-as', [\App\Http\Controllers\Platform\CompanyController::class, 'viewAs'])->name('companies.view-as');
+        Route::post('view-as/stop', [\App\Http\Controllers\Platform\CompanyController::class, 'viewAsStop'])->name('view-as.stop');
+
+        Route::get('roles', [\App\Http\Controllers\Platform\RoleController::class, 'index'])->name('roles.index');
+        Route::put('roles/{role}', [\App\Http\Controllers\Platform\RoleController::class, 'update'])->name('roles.update');
+
+        Route::get('security', [\App\Http\Controllers\Platform\SecurityController::class, 'index'])->name('security.index');
     });
 });

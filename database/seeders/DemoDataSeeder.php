@@ -29,7 +29,6 @@ class DemoDataSeeder extends Seeder
             'country' => 'United States',
             'timezone' => 'America/New_York',
             'currency' => 'USD',
-            'is_active' => true,
         ]);
 
         // Admin user (Phase 1 = admin-only login)
@@ -48,7 +47,10 @@ class DemoDataSeeder extends Seeder
         $hr = User::firstOrCreate(
             ['email' => 'hr@emp.test'],
             [
-                'name' => 'HR Manager',
+                // Same name as the employee record below (EMP-0006), so the
+                // app never shows "Hana Ruiz" in one place and "HR Manager" in
+                // another for one person.
+                'name' => 'Hana Ruiz',
                 'password' => Hash::make('password'),
                 'company_id' => $company->id,
                 'is_active' => true,

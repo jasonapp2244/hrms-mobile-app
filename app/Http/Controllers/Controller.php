@@ -39,6 +39,44 @@ abstract class Controller
     }
 
     /**
+     * A validation rule: the id exists in `$table` **and belongs to this company**.
+     *
+     * Plain `exists:offices,id` only proves the row is somewhere in the
+     * database. With more than one company on the box that lets an admin attach
+     * another company's office, shift or manager to their own record by
+     * editing the id in the form — and from then on their screens read the
+     * other company's row through the relation.
+     */
+    protected function ownedExists(string $table): \Illuminate\Validation\Rules\Exists
+    {
+        return \Illuminate\Validation\Rule::exists($table, 'id')
+            ->where('company_id', $this->companyId());
+    }
+
+    /**
+     * Narrow an HR query to the branches the signed-in user is limited to
+     * (SaaS 4b). No limit = unchanged. See App\Services\BranchScope.
+     */
+    protected function branchScoped(\Illuminate\Database\Eloquent\Builder $query, string $column = 'office_id'): \Illuminate\Database\Eloquent\Builder
+    {
+        return app(\App\Services\BranchScope::class)->apply($query, auth()->user(), $column);
+    }
+
+    /** The signed-in user's branch limit: office ids, or null for the whole company. */
+    protected function branchOffices(): ?array
+    {
+        return app(\App\Services\BranchScope::class)->officeIds(auth()->user());
+    }
+
+    /** Refuse a record from a branch the signed-in user is not limited to. */
+    protected function assertInBranch(?int $officeId): void
+    {
+        $ids = app(\App\Services\BranchScope::class)->officeIds(auth()->user());
+
+        abort_if($ids !== null && ! in_array((int) $officeId, $ids, true), 403, 'That record belongs to a branch you do not manage.');
+    }
+
+    /**
      * The time at the signed-in user's company, now.
      *
      * Every default date range, every "this month", every "today" on a screen

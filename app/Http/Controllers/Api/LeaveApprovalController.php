@@ -25,7 +25,7 @@ class LeaveApprovalController extends ApiController
     public function index(): JsonResponse
     {
         $manager = $this->employee();
-        $teamIds = $manager->subordinates()->pluck('id');
+        $teamIds = app(\App\Services\ManagerScope::class)->query($manager)->pluck('id');
 
         $pending = LeaveRequest::with(['employee', 'leaveType'])
             ->whereIn('employee_id', $teamIds)

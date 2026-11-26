@@ -64,7 +64,7 @@ class LateArrivalsDigest extends Notification implements ShouldQueue
     {
         $count = count($this->arrivals);
 
-        $mail = (new MailMessage())
+        $mail = \App\Support\MailBrand::message($notifiable)
             ->subject(__('notifications.late_arrivals.subject', [
                 'count' => $count,
                 'date'  => $this->displayDate(),

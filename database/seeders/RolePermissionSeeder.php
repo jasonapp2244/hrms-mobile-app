@@ -33,6 +33,8 @@ class RolePermissionSeeder extends Seeder
             'manage-announcements',
             'manage-roles',
             'manage-settings',
+            // Who pays the KEMP subscription (SaaS). Admin only.
+            'manage-billing',
         ];
 
         foreach ($permissions as $perm) {

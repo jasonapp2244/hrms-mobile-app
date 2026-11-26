@@ -11,15 +11,22 @@
 	 no way to start their own shift would send them hunting for the portal. --}}
 <div class="sidebar" id="sidebar">
 	<!-- Logo -->
+	{{-- SaaS: the company's own logo when it has uploaded one. The small badge
+	     (collapsed sidebar) stays KEMP's: it is a square mark, not a logo. --}}
+	@php
+		$sidebarLogo = auth()->user()?->company?->logo
+			? \Illuminate\Support\Facades\Storage::disk('public')->url(auth()->user()->company->logo)
+			: null;
+	@endphp
 	<div class="sidebar-logo">
 		<a href="{{ route('manager.dashboard') }}" class="logo logo-normal">
-			<img src="{{ asset('assets/img/logo.png') }}" width="130" height="29" alt="{{ config('app.name') }}">
+			<img src="{{ $sidebarLogo ?? asset('assets/img/logo.png') }}" width="130" height="29" style="width:130px;height:29px;object-fit:contain;object-position:left center" alt="{{ auth()->user()?->company?->name ?? config('app.name') }}">
 		</a>
 		<a href="{{ route('manager.dashboard') }}" class="logo-small">
 			<img src="{{ asset('assets/img/logo-small.png') }}" width="30" height="30" alt="{{ config('app.name') }}">
 		</a>
 		<a href="{{ route('manager.dashboard') }}" class="dark-logo">
-			<img src="{{ asset('assets/img/logo-white.png') }}" width="130" height="29" alt="{{ config('app.name') }}">
+			<img src="{{ $sidebarLogo ?? asset('assets/img/logo-white.png') }}" width="130" height="29" style="width:130px;height:29px;object-fit:contain;object-position:left center" alt="{{ auth()->user()?->company?->name ?? config('app.name') }}">
 		</a>
 	</div>
 	<!-- /Logo -->
@@ -91,16 +98,20 @@
 								<i class="ti ti-clock-play"></i><span>My Attendance</span>
 							</a>
 						</li>
+						@module('leave')
 						<li>
 							<a href="{{ route('employee.leave.index') }}">
 								<i class="ti ti-calendar-off"></i><span>My Leave</span>
 							</a>
 						</li>
+						@endmodule
+						@module('shifts')
 						<li>
 							<a href="{{ route('employee.swaps.index') }}">
 								<i class="ti ti-arrows-exchange"></i><span>Shift Swaps</span>
 							</a>
 						</li>
+						@endmodule
 					</ul>
 				</li>
 

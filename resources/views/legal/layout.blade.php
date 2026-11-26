@@ -28,12 +28,8 @@
 			font: 16px/1.65 "Segoe UI", system-ui, -apple-system, Arial, sans-serif;
 		}
 		.wrap { max-width: 46rem; margin: 0 auto; padding: 3rem 1.25rem 5rem; }
-		.mark {
-			display: inline-flex; align-items: center; justify-content: center;
-			width: 44px; height: 44px; border-radius: 10px;
-			background: var(--brand); color: #fff; font-weight: 800; font-size: 17px;
-			margin-bottom: 1.5rem;
-		}
+		.mark { display: block; margin-bottom: 1.75rem; }
+		.mark img { display: block; height: 44px; width: auto; max-width: 100%; }
 		h1 { font-size: 1.9rem; line-height: 1.2; margin: 0 0 .5rem; letter-spacing: -.02em; }
 		h2 { font-size: 1.15rem; margin: 2.25rem 0 .5rem; letter-spacing: -.01em; }
 		h3 { font-size: 1rem; margin: 1.5rem 0 .35rem; }
@@ -56,7 +52,11 @@
 </head>
 <body>
 	<div class="wrap">
-		<div class="mark">EMP</div>
+		{{-- The KEMP wordmark; white lettering when the reader's device is dark. --}}
+		<picture class="mark">
+			<source srcset="{{ asset('assets/img/logo-white.png') }}" media="(prefers-color-scheme: dark)">
+			<img src="{{ asset('assets/img/logo.png') }}" alt="{{ config('app.name') }}" width="198" height="44">
+		</picture>
 		@yield('content')
 
 		<footer>

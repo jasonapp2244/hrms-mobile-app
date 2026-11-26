@@ -19,7 +19,7 @@
     <h5 class="mb-0">Company Details</h5>
   </div>
   <div class="card-body">
-    <form action="{{ route('company.update') }}" method="POST">
+    <form action="{{ route('company.update') }}" method="POST" enctype="multipart/form-data">
       @csrf
       @method('PUT')
       <div class="row g-3">
@@ -38,6 +38,17 @@
         <div class="col-md-6">
           <label class="form-label">Website</label>
           <input type="text" name="website" class="form-control" value="{{ old('website', $company->website) }}">
+        </div>
+        <div class="col-md-6">
+          <label class="form-label" for="logo_file">Company logo</label>
+          @if($company->logo)
+            <div class="mb-2 d-flex align-items-center gap-3">
+              <img src="{{ \Illuminate\Support\Facades\Storage::disk('public')->url($company->logo) }}" alt="{{ $company->name }} logo" style="max-height:40px;max-width:160px">
+              <div class="form-check mb-0"><input class="form-check-input" type="checkbox" name="remove_logo" value="1" id="remove_logo"><label class="form-check-label small" for="remove_logo">Remove</label></div>
+            </div>
+          @endif
+          <input type="file" name="logo_file" id="logo_file" class="form-control" accept="image/png,image/jpeg,image/webp">
+          <div class="form-text">Shown in the panel, on PDFs and emails, and in the app. PNG, JPG or WebP, up to 1&nbsp;MB.</div>
         </div>
         <div class="col-md-6">
           <label class="form-label">City</label>

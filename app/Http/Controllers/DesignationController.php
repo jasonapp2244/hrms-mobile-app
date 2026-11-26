@@ -23,7 +23,7 @@ class DesignationController extends Controller
     {
         $data = $request->validate([
             'name' => 'required|string|max:150',
-            'department_id' => 'nullable|exists:departments,id',
+            'department_id' => ['nullable', $this->ownedExists('departments')],
         ]);
         $data['company_id'] = $this->companyId();
         Designation::create($data);
@@ -36,7 +36,7 @@ class DesignationController extends Controller
         abort_unless($designation->company_id === $this->companyId(), 403);
         $data = $request->validate([
             'name' => 'required|string|max:150',
-            'department_id' => 'nullable|exists:departments,id',
+            'department_id' => ['nullable', $this->ownedExists('departments')],
             'is_active' => 'nullable|boolean',
         ]);
         $designation->update($data);

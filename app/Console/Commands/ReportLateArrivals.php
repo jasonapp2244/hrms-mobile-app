@@ -38,7 +38,9 @@ class ReportLateArrivals extends Command
 
     public function handle(AttendanceService $attendance): int
     {
-        $companies = Company::query()
+        // Only companies that are paid up: a held company gets no reminders,
+        // digests or day-closing until it pays (SaaS).
+        $companies = Company::query()->allowed()
             ->when($this->option('company'), fn ($q, $id) => $q->whereKey($id))
             ->get();
 

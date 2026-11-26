@@ -28,6 +28,13 @@
 </head>
 <body>
 	<div class="head">
+		{{-- SaaS branding: the company's own logo above the title. --}}
+		@php
+			$pdfLogo = \App\Support\MailBrand::logoDataUri($company ?? null);
+		@endphp
+		@if ($pdfLogo)
+			<img src="{{ $pdfLogo }}" alt="" style="max-height:36px;max-width:180px;margin-bottom:6px">
+		@endif
 		<h1>{{ $company->name ?? 'Company' }} — Attendance Report</h1>
 		<div class="muted">{{ config('app.name') }}</div>
 	</div>

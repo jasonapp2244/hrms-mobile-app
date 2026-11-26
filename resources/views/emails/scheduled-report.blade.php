@@ -1,4 +1,4 @@
-<x-mail::message>
+<x-mail::message :brand="$brand ?? null">
 # {{ $reportTitle }}
 
 {{ $subscription->company->name ?? __('notifications.scheduled_report.your_company') }} — {{ __('notifications.scheduled_report.period', ['from' => $periodFrom, 'to' => $periodTo]) }}

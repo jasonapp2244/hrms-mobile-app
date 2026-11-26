@@ -132,7 +132,7 @@
         @if(session('generated_password'))
           <div class="alert alert-warning">
             <div class="fw-semibold mb-1"><i class="ti ti-alert-triangle me-1"></i>Temporary password — shown once</div>
-            <code class="fs-6">{{ session('generated_password') }}</code>
+            <code class="fs-16">{{ session('generated_password') }}</code>
             <div class="small mt-1 mb-0">Hand this to {{ $employee->first_name }} directly. It cannot be shown again; use Reset password if it is lost.</div>
           </div>
         @endif
@@ -242,6 +242,24 @@
                 <button class="btn btn-outline-secondary">Save</button>
               </div>
             </form>
+
+            {{-- SaaS 4b: which branches this login's HR screens cover. Only
+                 for staff logins, and only an admin may set it. --}}
+            @if($account->isStaff() && ! $account->hasRole('admin') && auth()->user()->can('manage-roles'))
+              @php($limitedTo = \Illuminate\Support\Facades\DB::table('user_offices')->where('user_id', $account->id)->pluck('office_id')->all())
+              <form method="POST" action="{{ route('employees.account.branches', $employee) }}" class="mb-2">
+                @csrf
+                <label class="form-label small mb-1">Branches this login manages</label>
+                @foreach(\App\Models\Office::where('company_id', $employee->company_id)->orderBy('name')->get() as $office)
+                  <div class="form-check small">
+                    <input class="form-check-input" type="checkbox" name="offices[]" value="{{ $office->id }}" id="branch-{{ $office->id }}" @checked(in_array($office->id, $limitedTo))>
+                    <label class="form-check-label" for="branch-{{ $office->id }}">{{ $office->name }}</label>
+                  </div>
+                @endforeach
+                <div class="form-text mb-1">Tick none for the whole company.</div>
+                <button class="btn btn-outline-secondary btn-sm">Save branches</button>
+              </form>
+            @endif
 
             <form method="POST" action="{{ route('employees.account.password', $employee) }}" class="mb-2">
               @csrf

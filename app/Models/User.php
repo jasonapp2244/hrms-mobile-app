@@ -20,7 +20,10 @@ use Spatie\Permission\Traits\HasRoles;
 class User extends Authenticatable implements HasLocalePreference
 {
     /** @use HasFactory<UserFactory> */
-    use HasFactory, HasApiTokens, Notifiable, HasRoles;
+    use HasFactory, HasApiTokens, Notifiable;
+    use HasRoles {
+        HasRoles::hasPermissionTo as traitHasPermissionTo;
+    }
 
     /**
      * The attributes that are mass assignable.
@@ -57,6 +60,25 @@ class User extends Authenticatable implements HasLocalePreference
     public function company(): BelongsTo
     {
         return $this->belongsTo(Company::class);
+    }
+
+    /**
+     * Spatie's check, inside the ceiling the platform owner set for the company.
+     *
+     * Every permission check funnels through here — the `permission:` route
+     * middleware, `@can` in Blade, `$user->can()`, Spatie's Gate hook — so a
+     * module switched off for a company closes everywhere at once, whatever
+     * role the person holds. Permissions outside any module are untouched.
+     */
+    public function hasPermissionTo($permission, $guardName = null): bool
+    {
+        $name = is_object($permission) ? $permission->name : (string) $permission;
+
+        if ($this->company && ! $this->company->allowsPermission($name)) {
+            return false;
+        }
+
+        return $this->traitHasPermissionTo($permission, $guardName);
     }
 
     /** The employee record this user account belongs to (for employee-role logins). */
@@ -107,9 +129,19 @@ class User extends Authenticatable implements HasLocalePreference
      * middleware refuses is a redirect loop, which is how this went wrong the
      * first time — managers used to land on 'dashboard' and bounce.
      */
+    /**
+     * Admin, HR, or one of the company's own roles (SaaS) — the people who
+     * work in the admin dashboard rather than the employee portal.
+     */
+    public function isStaff(): bool
+    {
+        return $this->hasAnyRole(['admin', 'hr'])
+            || $this->roles->contains(fn ($role) => $role->company_id !== null);
+    }
+
     public function homeRoute(): string
     {
-        if ($this->hasAnyRole(['admin', 'hr'])) {
+        if ($this->isStaff()) {
             return 'dashboard';
         }
 

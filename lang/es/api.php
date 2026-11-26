@@ -72,4 +72,17 @@ return [
     'correction_submitted' => 'Solicitud enviada. RR. HH. la revisará.',
     'correction_withdrawn' => 'Solicitud retirada.',
 
+
+    // Suscripciones y módulos (SaaS).
+    'company_inactive' => 'La cuenta KEMP de tu empresa está inactiva. Contacta con tu administrador.',
+    'company_inactive_payer' => 'La suscripción KEMP de tu empresa no está activa. Paga para continuar.',
+    'module_disabled' => 'Esta función no está habilitada para tu empresa.',
+
+    'billing_nothing_to_pay' => 'No hay ninguna factura pendiente ahora mismo.',
+    'billing_stripe_down' => 'No se pudo contactar con el servicio de pago. Inténtalo de nuevo en un minuto.',
+    'billing_seats_failed' => 'El pago no se completó, así que no se cambió nada. Actualiza tu tarjeta e inténtalo de nuevo.',
+    'signup_email_taken' => 'Este correo ya tiene una cuenta KEMP. Inicia sesión.',
+    'signup_code_invalid' => 'El código no es correcto o ha caducado.',
+    'signup_code_sent' => 'Te enviamos un código de 6 dígitos a tu correo.',
+
 ];

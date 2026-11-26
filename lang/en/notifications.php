@@ -177,4 +177,132 @@ return [
         ],
     ],
 
+
+    // Self-service sign-up and subscription mail (SaaS).
+    'signup_code' => [
+        'subject'  => 'Your :app sign-up code',
+        'greeting' => 'Hello :name,',
+        'line'     => 'Use this code to finish creating :company on :app:',
+        'expiry'   => 'The code expires in :minutes minutes.',
+        'ignore'   => 'If you did not start a sign-up, you can ignore this email.',
+    ],
+    'company_ready' => [
+        'subject'  => ':company is ready on :app',
+        'greeting' => 'Hello :name,',
+        'line'     => 'Your payment was received and :company is active until :date.',
+        'panel'    => 'Open the web panel',
+        'app'      => 'Your staff install the :app app and sign in with the email you add for them.',
+    ],
+    'billing_reminder' => [
+        'subject_renewal' => ':app renews on :date',
+        'line_renewal'    => 'Your yearly :app subscription for :company renews automatically on :date.',
+        'subject_unpaid'  => 'Finish setting up :company on :app',
+        'line_unpaid'     => 'Your :app account for :company is waiting for payment. Unpaid sign-ups are removed after :days days.',
+        'action'          => 'Open billing',
+    ],
+
+    'data_deletion' => [
+        'subject' => ':company’s data will be deleted on :date',
+        'line'    => 'The :app subscription for :company has ended. On :date all of its records — employees, attendance, leave and documents — will be permanently deleted.',
+        'keep'    => 'To keep them, download your data from the Billing page, or subscribe again before then and everything stays as it is.',
+        'action'  => 'Open billing',
+    ],
+
+    'billing_notice' => [
+        'greeting' => 'Hello :name,',
+        'amount'   => 'Amount paid: :amount.',
+        'invoice'  => 'View your receipt',
+        'app'      => 'You can also manage billing from the :app app: Profile → Billing.',
+        'payment_received' => [
+            'subject' => 'Payment received — :company is active until :date',
+            'line'    => 'Thank you. We received your yearly :app payment, and :company is active until :date.',
+            'action'  => 'View billing',
+        ],
+        'payment_failed' => [
+            'subject' => 'Action needed: your :app payment failed',
+            'line'    => 'We could not charge the card on file for :company. Everything keeps working for :days days — please update your card or pay now so your team is not paused.',
+            'action'  => 'Update card or pay now',
+        ],
+        'suspended' => [
+            'subject' => ':company is paused on :app',
+            'line'    => 'The :app subscription for :company is not active, so the app and the web panel are paused for your team. Nothing has been deleted — pay to switch everything back on straight away.',
+            'action'  => 'Pay now',
+        ],
+        'reactivated' => [
+            'subject' => 'Welcome back — :company is active again',
+            'line'    => ':company is active again on :app. Your team can sign in to the app and the web panel as before.',
+            'action'  => 'Open billing',
+        ],
+        'cancel_scheduled' => [
+            'subject' => 'Your :app cancellation is confirmed',
+            'line'    => 'Your :app subscription for :company will not renew. Everything keeps working until :date. Changed your mind? You can undo it from Billing before then.',
+            'action'  => 'Open billing',
+        ],
+        'ended' => [
+            'subject' => 'Your :app subscription for :company has ended',
+            'line'    => 'The :app subscription for :company has ended and access is paused. Your data is kept for :keep days — download it from Billing, or subscribe again to carry on where you left off.',
+            'action'  => 'Subscribe again',
+        ],
+    ],
+
+    'platform_alert' => [
+        'owner'  => 'Company owner: :owner',
+        'action' => 'Open in the platform panel',
+        'signup' => [
+            'subject' => 'New sign-up: :company (waiting for payment)',
+            'line'    => ':company just created an account and has not paid yet.',
+        ],
+        'first_payment' => [
+            'subject' => 'New customer paid: :company',
+            'line'    => ':company paid :amount and is active until :date.',
+        ],
+        'renewal_paid' => [
+            'subject' => 'Renewal paid: :company',
+            'line'    => ':company paid :amount and is active until :date.',
+        ],
+        'paid_reactivated' => [
+            'subject' => 'Paid and back on: :company',
+            'line'    => ':company paid :amount and is active again until :date.',
+        ],
+        'payment_failed' => [
+            'subject' => 'Payment failed: :company',
+            'line'    => 'The renewal for :company failed. It stays open during the grace period, then pauses automatically if still unpaid.',
+        ],
+        'suspended' => [
+            'subject' => 'Company paused: :company',
+            'line'    => ':company was paused automatically. Reason: :reason.',
+        ],
+        'cancel_scheduled' => [
+            'subject' => 'Customer cancelled: :company',
+            'line'    => ':company cancelled. It keeps working until :date, then ends.',
+        ],
+        'ended' => [
+            'subject' => 'Subscription ended: :company',
+            'line'    => 'The subscription for :company has ended. Its data is deleted automatically after the keeping period unless they subscribe again.',
+        ],
+        'seats_paid' => [
+            'subject' => 'Employees added: :company',
+            'line'    => ':company paid :amount to go from :before to :after employees (:plan).',
+        ],
+        'plan_changed' => [
+            'subject' => 'Plan changed: :company',
+            'line'    => ':company paid :amount and is now on :plan with :after employees.',
+        ],
+        'seats_failed' => [
+            'subject' => 'Add-employees payment failed: :company',
+            'line'    => ':company tried to pay :amount for more employees and the payment failed. Nothing changed: they keep their current plan and employees.',
+        ],
+        'refunded' => [
+            'subject' => 'Refund: :company',
+            'line'    => ':amount was refunded to :company.',
+        ],
+        'manual_payment' => [
+            'subject' => 'Manual payment recorded: :company',
+            'line'    => ':recorder recorded a payment of :amount from :company (:method).',
+        ],
+        'purged' => [
+            'subject' => 'Company data deleted: :company',
+            'line'    => 'All data for :company was deleted after its subscription had ended.',
+        ],
+    ],
 ];

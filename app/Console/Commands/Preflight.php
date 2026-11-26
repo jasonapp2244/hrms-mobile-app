@@ -69,6 +69,7 @@ class Preflight extends Command
         $this->checkScheduler();
         $this->checkBackups();
         $this->checkPush();
+        $this->checkStripe();
         $this->checkMobileGate();
         $this->checkDefaultCredentials();
         $this->checkDependencyAdvisories();
@@ -600,6 +601,44 @@ class Preflight extends Command
             $problems === [] ? self::PASS : self::FAIL,
             'is enabled but ' . implode('; ', $problems),
             'configured',
+        );
+    }
+
+    /**
+     * Subscription billing. Without the webhook signing secret every Stripe
+     * webhook is refused (RequireStripeWebhookSignature), so nobody who pays
+     * would ever be switched on — and test keys on production would take no
+     * real money at all.
+     */
+    protected function checkStripe(): void
+    {
+        $secret = (string) config('cashier.secret');
+
+        if ($secret === '') {
+            $this->assert('Stripe billing', self::WARN, 'has no STRIPE_SECRET — companies cannot pay online', 'off');
+
+            return;
+        }
+
+        $problems = [];
+
+        if (! filled(config('cashier.key'))) {
+            $problems[] = 'STRIPE_KEY is empty';
+        }
+
+        if (! filled(config('cashier.webhook.secret'))) {
+            $problems[] = 'STRIPE_WEBHOOK_SECRET is empty, so every webhook is refused and no payment switches a company on';
+        }
+
+        if (app()->isProduction() && str_starts_with($secret, 'sk_test_')) {
+            $problems[] = 'a TEST key is in use on production — no real money is taken';
+        }
+
+        $this->assert(
+            'Stripe billing',
+            $problems === [] ? self::PASS : self::FAIL,
+            implode('; ', $problems),
+            str_starts_with($secret, 'sk_live_') ? 'live keys + webhook secret' : 'test keys + webhook secret',
         );
     }
 

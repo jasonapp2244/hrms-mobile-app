@@ -84,14 +84,23 @@ class CrashReportScreenTest extends TestCase
             ->assertSee('>3<', false);
     }
 
-    public function test_a_crash_from_before_sign_in_is_not_hidden(): void
+    public function test_a_crash_from_before_sign_in_goes_to_the_platform_owner(): void
     {
-        // No company on the row, because nobody was identified. Those are the
-        // reports worth reading — the app failing to open is its worst failure.
+        // No company on the row, because nobody was identified. With many
+        // companies on one server it could have come from any customer's
+        // staff, so it is the platform owner's to read (SaaS) — not every
+        // company admin's, and not nobody's.
         $this->crash(['company_id' => null, 'exception' => 'MissingPluginException']);
 
         $this->actingAs($this->account('admin2@acme.test', 'admin'))
             ->get(route('crashes.index'))
+            ->assertOk()
+            ->assertDontSee('MissingPluginException');
+
+        $owner = \App\Models\PlatformAdmin::create(['name' => 'Owner', 'email' => 'owner@example.com', 'password' => 'a-very-long-password']);
+
+        $this->actingAs($owner, 'platform')
+            ->get(route('platform.security.index'))
             ->assertOk()
             ->assertSee('MissingPluginException');
     }

@@ -81,4 +81,17 @@ return [
     'correction_submitted' => 'Request submitted. HR will review it.',
     'correction_withdrawn' => 'Request withdrawn.',
 
+
+    // Subscriptions and modules (SaaS).
+    'company_inactive' => 'Your company’s KEMP account is inactive. Please contact your administrator.',
+    'company_inactive_payer' => 'Your company’s KEMP subscription is not active. Pay to continue.',
+    'module_disabled' => 'This feature is not enabled for your company.',
+
+    'billing_nothing_to_pay' => 'There is no unpaid invoice right now.',
+    'billing_stripe_down' => 'The payment service could not be reached. Please try again in a minute.',
+    'billing_seats_failed' => 'The payment did not go through, so nothing was changed. Update your card and try again.',
+    'signup_email_taken' => 'This email already has a KEMP account. Please sign in.',
+    'signup_code_invalid' => 'That code is not right or has expired.',
+    'signup_code_sent' => 'We sent a 6-digit code to your email.',
+
 ];

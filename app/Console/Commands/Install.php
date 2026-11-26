@@ -118,7 +118,6 @@ class Install extends Command
                     'name'      => $company,
                     'timezone'  => $timezone,
                     'currency'  => $currency,
-                    'is_active' => true,
                 ]);
 
                 $user = User::create([
@@ -137,6 +136,14 @@ class Install extends Command
                 ]);
 
                 $user->assignRole('admin');
+
+                // The first administrator owns the company (SaaS: billing mail
+                // goes to the owner). An install is the platform owner's own
+                // tool, so the company keeps the default status: active,
+                // complimentary, no end date.
+                if (! $record->owner_user_id) {
+                    $record->forceFill(['owner_user_id' => $user->id])->save();
+                }
 
                 return $user;
             });

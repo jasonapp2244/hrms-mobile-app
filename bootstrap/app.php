@@ -74,18 +74,43 @@ return Application::configure(basePath: dirname(__DIR__))
         // that applies to most screens and not the one somebody happened to
         // leave open is not a timeout.
         $middleware->web(append: [
+            // SaaS: the platform owner's read-only "view as company".
+            \App\Http\Middleware\EnforceViewAsReadOnly::class,
             \App\Http\Middleware\EnforceIdleTimeout::class,
             // Held before the timeout would matter, and after authentication:
             // an admin the company requires a second factor from goes to the
             // setup screen and nowhere else (A1.7).
             \App\Http\Middleware\RequireTwoFactor::class,
+            // SaaS: a company that has not paid sees Billing (its admin) or the
+            // inactive page (everybody else). After authentication, like 2FA.
+            \App\Http\Middleware\EnsureCompanyActive::class,
         ]);
+
+        // The same hold on the API. Appended to the group, so it runs after
+        // SetApiLocale; it reads the user through the request, which
+        // auth:sanctum on the route has resolved by the time it matters —
+        // see the middleware for how guests pass through.
+        $middleware->api(append: [
+            \App\Http\Middleware\EnsureCompanyActive::class,
+        ]);
+
+        // A signed-out visitor to the platform owner's panel goes to its own
+        // sign-in page, not the companies' one — and back the other way.
+        $middleware->redirectGuestsTo(fn (\Illuminate\Http\Request $request) => $request->is('platform', 'platform/*')
+            ? route('platform.login')
+            : route('login'));
+        $middleware->redirectUsersTo(fn (\Illuminate\Http\Request $request) => $request->is('platform', 'platform/*')
+            ? route('platform.companies.index')
+            : '/');
 
         // Spatie permission middleware aliases
         $middleware->alias([
             'role' => \Spatie\Permission\Middleware\RoleMiddleware::class,
             'permission' => \Spatie\Permission\Middleware\PermissionMiddleware::class,
             'role_or_permission' => \Spatie\Permission\Middleware\RoleOrPermissionMiddleware::class,
+            // SaaS
+            'staff'  => \App\Http\Middleware\EnsureStaff::class,
+            'module' => \App\Http\Middleware\EnsureModuleEnabled::class,
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {

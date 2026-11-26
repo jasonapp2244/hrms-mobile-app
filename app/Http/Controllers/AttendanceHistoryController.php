@@ -82,7 +82,13 @@ class AttendanceHistoryController extends Controller
             'q'             => $request->filled('q') ? trim((string) $request->q) : null,
         ];
 
+        if ($filters['office_id'] !== null) {
+            $this->assertInBranch($filters['office_id']);
+        }
+
+        // SaaS 4b: limited to the user's branches, when they have a limit.
         $rows = $this->reports
+            ->forOffices($this->branchOffices())
             ->attendanceHistory($companyId, $from, $to, $filters)
             ->map(fn (array $row) => [
                 'employee'       => $row['employee'],
@@ -116,7 +122,9 @@ class AttendanceHistoryController extends Controller
             'to'          => $to,
             'sort'        => $request->input('sort') ?: 'name',
             'dir'         => $dir,
-            'offices'     => Office::where('company_id', $companyId)->orderBy('name')->get(),
+            'offices'     => Office::where('company_id', $companyId)
+                ->when($this->branchOffices() !== null, fn ($q) => $q->whereIn('id', $this->branchOffices()))
+                ->orderBy('name')->get(),
             'departments' => Department::where('company_id', $companyId)->orderBy('name')->get(),
         ]);
     }

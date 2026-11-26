@@ -78,14 +78,23 @@ class ReportController extends Controller
         $to   = $dates['to'] ?? $this->companyNow()->toDateString();
         $officeId = $request->filled('office_id') ? (int) $request->office_id : null;
 
+        // SaaS 4b: a branch-limited HR user's reports and exports cover their
+        // branches only, and an office outside them is refused, not emptied.
+        if ($officeId !== null) {
+            $this->assertInBranch($officeId);
+        }
+        $reports = $this->reports->forOffices($this->branchOffices());
+
         $report = $type === 'custom'
-            ? $this->reports->custom($companyId, $from, $to, $officeId, $this->customOptions($request, $companyId))
-            : $this->reports->{$type}($companyId, $from, $to, $officeId);
+            ? $reports->custom($companyId, $from, $to, $officeId, $this->customOptions($request, $companyId))
+            : $reports->{$type}($companyId, $from, $to, $officeId);
 
         $report['from'] = $from;
         $report['to'] = $to;
         $report['office'] = $officeId ? Office::find($officeId) : null;
-        $report['offices'] = Office::where('company_id', $companyId)->get();
+        $report['offices'] = Office::where('company_id', $companyId)
+            ->when($this->branchOffices() !== null, fn ($q) => $q->whereIn('id', $this->branchOffices()))
+            ->get();
         $report['type'] = $type;
 
         $export = $request->input('export');

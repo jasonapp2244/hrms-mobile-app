@@ -63,7 +63,7 @@
 @if($team_size === 0)
 	<div class="card">
 		<div class="card-body text-center py-5">
-			<i class="ti ti-users-off fs-1 text-muted d-block mb-3"></i>
+			<i class="ti ti-users-off fs-40 text-muted d-block mb-3"></i>
 			<h5 class="mb-1">Nobody reports to you yet</h5>
 			<p class="text-muted mb-0">There is nobody for this report to be about.</p>
 		</div>

@@ -19,7 +19,10 @@
 		<tr><td align="center">
 			<table role="presentation" width="100%" cellpadding="0" cellspacing="0">
 				<tr><td align="center" style="padding:25px 0">
-					<span style="color:#18181b;font-size:19px;font-weight:bold;text-decoration:none">{{ $app }}</span>
+					@if (! empty($brand['logo']))
+						<img src="{{ $brand['logo'] }}" alt="{{ $brand['name'] }}" style="max-height:48px;max-width:220px;height:auto;border:0;display:block;margin:0 auto 6px">
+					@endif
+					<span style="color:#18181b;font-size:19px;font-weight:bold;text-decoration:none">{{ $brand['name'] ?? $app }}</span>
 				</td></tr>
 
 				<tr><td width="100%" style="background-color:#fafafa;border-bottom:1px solid #fafafa;border-top:1px solid #fafafa">

@@ -1262,7 +1262,7 @@ class AttendanceService
      *
      * @return array{in: array, left: array, not_in: array, on_leave: array, as_of: \Carbon\Carbon}
      */
-    public function whoIsIn(int $companyId, ?int $officeId = null): array
+    public function whoIsIn(int $companyId, ?int $officeId = null, ?array $officeIds = null): array
     {
         $company = \App\Models\Company::find($companyId);
         $now = Carbon::now($company?->tz() ?? config('app.timezone'));
@@ -1270,6 +1270,8 @@ class AttendanceService
         $employees = Employee::with(['department', 'office'])
             ->where('company_id', $companyId)->active()
             ->when($officeId, fn ($q) => $q->where('office_id', $officeId))
+            // SaaS 4b: a branch-limited HR user's board shows their branches.
+            ->when($officeIds !== null, fn ($q) => $q->whereIn('office_id', $officeIds))
             ->orderBy('first_name')
             ->get();
 
@@ -1336,19 +1338,24 @@ class AttendanceService
      * clock in is reported as on leave; only the remainder — nobody knows where
      * they are — counts as absent.
      *
+     * `$officeIds` limits every count to those branches (SaaS 4b, a
+     * branch-limited HR user); null is the whole company.
+     *
      * @return array{present:int,late:int,on_leave:int,absent:int,total:int}
      */
-    public function daySummary(int $companyId, ?string $date = null): array
+    public function daySummary(int $companyId, ?string $date = null, ?array $officeIds = null): array
     {
         // The company's today, not the server's: from 8pm Eastern a UTC today
         // is tomorrow, and the tiles read zero until midnight.
         $date ??= Company::localNowFor($companyId)->toDateString();
 
-        $totalEmployees = Employee::where('company_id', $companyId)->active()->count();
+        $inBranch = fn ($q) => $q->when($officeIds !== null, fn ($w) => $w->whereIn('office_id', $officeIds));
+
+        $totalEmployees = Employee::where('company_id', $companyId)->active()->tap($inBranch)->count();
 
         $rows = AttendanceLog::query()
             ->select('employee_id', DB::raw("MIN(CASE WHEN type='in' THEN status END) as in_status"))
-            ->whereHas('employee', fn ($q) => $q->where('company_id', $companyId))
+            ->whereHas('employee', fn ($q) => $inBranch($q->where('company_id', $companyId)))
             ->whereDate('work_date', $date)
             ->where('type', 'in')
             ->groupBy('employee_id')
@@ -1359,8 +1366,15 @@ class AttendanceService
 
         // Anyone who turned up despite booking the day off is counted present,
         // not on leave — otherwise the three tiles would sum past the headcount.
-        $onLeave = $this->leave->onLeaveOn($companyId, $date)
-            ->keys()
+        $onLeaveIds = $this->leave->onLeaveOn($companyId, $date)->keys();
+
+        if ($officeIds !== null) {
+            $onLeaveIds = $onLeaveIds->intersect(
+                Employee::whereIn('id', $onLeaveIds)->whereIn('office_id', $officeIds)->pluck('id'),
+            );
+        }
+
+        $onLeave = $onLeaveIds
             ->diff($rows->pluck('employee_id'))
             ->count();
 

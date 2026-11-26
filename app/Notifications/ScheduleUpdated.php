@@ -75,7 +75,7 @@ class ScheduleUpdated extends Notification implements ShouldQueue
 
     public function toMail(object $notifiable): MailMessage
     {
-        return (new MailMessage())
+        return \App\Support\MailBrand::message($notifiable)
             ->subject($this->headline())
             ->greeting($this->headline())
             ->line($this->summary())

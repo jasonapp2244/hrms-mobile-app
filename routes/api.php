@@ -3,6 +3,8 @@
 use App\Http\Controllers\Api\AppStatusController;
 use App\Http\Controllers\Api\AttendanceController;
 use App\Http\Controllers\Api\AuthController;
+use App\Http\Controllers\Api\BillingController;
+use App\Http\Controllers\Api\SignupController;
 use App\Http\Controllers\Api\CrashReportController;
 use App\Http\Controllers\Api\DeviceController;
 use App\Http\Controllers\Api\DirectoryController;
@@ -79,7 +81,32 @@ Route::post('auth/activate', [AuthController::class, 'activate'])
     ->middleware('throttle:login')
     ->name('api.auth.activate');
 
+// SaaS: "Create company account" from the app. No free trial — the company is
+// created pending payment, and the token it returns reaches /auth/me, sign-out
+// and billing until Stripe confirms the first payment. On the login limiter:
+// it mails a code to whatever address is typed.
+Route::post('signup', [SignupController::class, 'start'])
+    ->middleware('throttle:login')->name('api.signup.start');
+Route::post('signup/confirm', [SignupController::class, 'confirm'])
+    ->middleware('throttle:login')->name('api.signup.confirm');
+
 Route::middleware('auth:sanctum')->group(function () {
+    // SaaS billing, company admins only (manage-billing). Each POST answers with
+    // a Stripe-hosted URL for the app to open; nothing here takes a card.
+    Route::middleware('permission:manage-billing')->prefix('billing')->name('api.billing.')->group(function () {
+        Route::get('/', [BillingController::class, 'show'])->name('show');
+        Route::post('checkout', [BillingController::class, 'checkout'])->middleware('throttle:write')->name('checkout');
+        Route::post('pay', [BillingController::class, 'pay'])->middleware('throttle:write')->name('pay');
+        Route::post('portal', [BillingController::class, 'portal'])->middleware('throttle:write')->name('portal');
+        // Add employees / change plan: what it costs today, then do it.
+        Route::get('preview', [BillingController::class, 'preview'])->name('preview');
+        Route::post('seats', [BillingController::class, 'seats'])->middleware('throttle:write')->name('seats');
+    });
+
+    // "Open web panel": a two-minute, single-use sign-in link for the browser.
+    Route::post('auth/panel-link', [SignupController::class, 'panelLink'])
+        ->middleware('throttle:write')->name('api.auth.panel-link');
+
     Route::get('auth/me', [AuthController::class, 'me'])->name('api.auth.me');
     Route::post('auth/logout', [AuthController::class, 'logout'])->name('api.auth.logout');
     Route::post('auth/logout-all', [AuthController::class, 'logoutAll'])->name('api.auth.logout-all');
@@ -142,18 +169,18 @@ Route::middleware('auth:sanctum')->group(function () {
         ->middleware('throttle:write')->name('api.regularisations.cancel');
 
     // Leave — the employee's own.
-    Route::get('leave/balances', [LeaveController::class, 'balances'])->name('api.leave.balances');
-    Route::get('leave/requests', [LeaveController::class, 'index'])->name('api.leave.index');
+    Route::get('leave/balances', [LeaveController::class, 'balances'])->middleware('module:leave')->name('api.leave.balances');
+    Route::get('leave/requests', [LeaveController::class, 'index'])->middleware('module:leave')->name('api.leave.index');
     Route::post('leave/requests', [LeaveController::class, 'store'])
-        ->middleware('throttle:write')->name('api.leave.store');
-    Route::get('leave/requests/{leaveRequest}', [LeaveController::class, 'show'])->name('api.leave.show');
+        ->middleware('throttle:write')->middleware('module:leave')->name('api.leave.store');
+    Route::get('leave/requests/{leaveRequest}', [LeaveController::class, 'show'])->middleware('module:leave')->name('api.leave.show');
     // The supporting file (B4.1). Reachable by the person who attached it and
     // by their line manager — the controller checks which, because the route
     // takes a bound model and route-model binding is the leak.
     Route::get('leave/requests/{leaveRequest}/attachment', [LeaveController::class, 'attachment'])
-        ->name('api.leave.attachment');
+        ->middleware('module:leave')->name('api.leave.attachment');
     Route::post('leave/requests/{leaveRequest}/cancel', [LeaveController::class, 'cancel'])
-        ->middleware('throttle:write')->name('api.leave.cancel');
+        ->middleware('throttle:write')->middleware('module:leave')->name('api.leave.cancel');
 
     // The line-manager inbox. Permission-gated *and* scoped to the manager's own
     // reports in the controller — the permission alone reaches nobody else.
