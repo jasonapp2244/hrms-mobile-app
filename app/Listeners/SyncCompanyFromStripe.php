@@ -66,6 +66,12 @@ class SyncCompanyFromStripe
             'customer.subscription.created'             => $this->syncSeats($company, $object),
             'customer.subscription.updated'             => $this->updated($company, $object, $payload['data']['previous_attributes'] ?? []),
             'charge.refunded'                           => $this->refunded($company, $object),
+            // Stripe sends invoice.payment_failed first for a 3-D Secure card;
+            // this follows and says it is waiting on the customer, not declined.
+            'invoice.payment_action_required'           => $this->payments->markUnpaid($object, CompanyPayment::STATUS_ACTION,
+                'Waiting for the customer to confirm the payment with their bank.'),
+            'invoice.voided'                            => $this->payments->markUnpaid($object, CompanyPayment::STATUS_VOID,
+                'Cancelled — nothing was charged.'),
             'checkout.session.completed',
             'checkout.session.expired'                  => $this->billing->forgetCheckout($company),
             default                                     => null,
@@ -229,9 +235,8 @@ class SyncCompanyFromStripe
         $voided = $this->quietly(fn () => $this->stripe->voidIfOpen($invoiceId), "void {$invoiceId}");
 
         if ($voided === true) {
-            CompanyPayment::where('stripe_invoice_id', $invoiceId)
-                ->where('status', CompanyPayment::STATUS_FAILED)
-                ->update(['failure_reason' => 'Not paid in time — the change was cancelled and nothing was charged.']);
+            $this->payments->markUnpaid(['id' => $invoiceId], CompanyPayment::STATUS_VOID,
+                'Not paid in time — the change was cancelled and nothing was charged.');
         }
     }
 

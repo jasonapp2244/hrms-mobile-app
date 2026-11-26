@@ -256,6 +256,49 @@ class PaymentTrackingTest extends SaasTestCase
         $this->assertStringContainsString('nothing was charged', CompanyPayment::sole()->failure_reason);
     }
 
+    /** Seen 2026-11-27: a 3-D Secure card read "Failed" until the customer confirmed. */
+    public function test_a_charge_waiting_for_3d_secure_says_so_and_becomes_paid(): void
+    {
+        $c = $this->stripeCompany();
+        $invoice = $this->invoice($c, 'subscription_update', 4000, [$this->line(10, -8000), $this->line(15, 12000)]);
+
+        $this->send($this->event('invoice.payment_failed', $invoice))->assertOk();
+        $this->send($this->event('invoice.payment_action_required', $invoice))->assertOk();
+
+        $p = CompanyPayment::sole();
+        $this->assertSame(['action_required', 'Needs confirmation'], [$p->status, $p->statusLabel()]);
+        // Builds already on phones only know paid / failed / refunded.
+        $this->assertSame(['failed', 'action_required'], [$p->toCustomerArray()['status'], $p->toCustomerArray()['state']]);
+
+        $this->send($this->event('invoice.paid', $invoice))->assertOk();
+        $this->assertSame(['paid', null], [CompanyPayment::sole()->status, CompanyPayment::sole()->failure_reason]);
+    }
+
+    public function test_an_invoice_stripe_voids_is_cancelled_not_failed(): void
+    {
+        $c = $this->stripeCompany();
+        $invoice = $this->invoice($c, 'subscription_update', 3600, [$this->line(15, -8000), $this->line(17, 10000)]);
+        $this->send($this->event('invoice.payment_failed', $invoice))->assertOk();
+
+        $this->send($this->event('invoice.voided', $invoice + ['status' => 'void']))->assertOk();
+
+        $p = CompanyPayment::sole();
+        $this->assertSame(['void', 0], [$p->status, $p->netCents()]);
+        $this->assertStringContainsString('nothing was charged', $p->failure_reason);
+    }
+
+    public function test_a_void_event_never_touches_a_paid_payment(): void
+    {
+        $c = $this->stripeCompany();
+        $invoice = $this->invoice($c, 'subscription_cycle', 16000, [$this->line(20, 16000)]);
+        $this->send($this->event('invoice.paid', $invoice))->assertOk();
+
+        $this->send($this->event('invoice.voided', $invoice))->assertOk();
+        $this->send($this->event('invoice.payment_action_required', $invoice))->assertOk();
+
+        $this->assertSame('paid', CompanyPayment::sole()->status);
+    }
+
     public function test_a_change_that_was_paid_voids_nothing(): void
     {
         $c = $this->stripeCompany();

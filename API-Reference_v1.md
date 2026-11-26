@@ -1983,8 +1983,11 @@ wrong, expired or over-tried code (5 attempts) is `validation_failed` (422) on
   ],
   "payments": [
     { "date": "2026-11-20T12:00:00+00:00", "type": "add_employees", "type_label": "Add employees",
-      "amount": "$20.00", "status": "paid", "invoice_url": "https://invoice.stripe.com/i/…" }
+      "amount": "$20.00", "status": "paid", "state": "paid", "status_label": "Paid",
+      "invoice_url": "https://invoice.stripe.com/i/…" }
   ],
+  // payments[].status is always paid | failed | refunded (what older app builds know);
+  // state adds action_required (bank confirmation pending) and void (cancelled, nothing charged).
   "cancels_at_end": false,
   "card": { "brand": "visa", "last4": "4242" },
   "configured": true,

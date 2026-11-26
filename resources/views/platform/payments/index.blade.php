@@ -35,7 +35,7 @@
 			</select></div>
 		<div class="col-md-2"><label class="form-label small" for="status">Status</label>
 			<select name="status" id="status" class="form-select form-select-sm"><option value="">Any</option>
-				@foreach($statuses as $s)<option value="{{ $s }}" @selected(request('status') === $s)>{{ ucfirst($s) }}</option>@endforeach
+				@foreach($statuses as $s)<option value="{{ $s }}" @selected(request('status') === $s)>{{ \App\Models\CompanyPayment::STATUS_LABELS[$s] ?? ucfirst($s) }}</option>@endforeach
 			</select></div>
 		<div class="col-md-2"><label class="form-label small" for="from">From</label><input type="date" name="from" id="from" value="{{ request('from') }}" class="form-control form-control-sm"></div>
 		<div class="col-md-2"><label class="form-label small" for="to">To</label><input type="date" name="to" id="to" value="{{ request('to') }}" class="form-control form-control-sm"></div>

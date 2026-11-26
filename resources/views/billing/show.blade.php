@@ -176,7 +176,7 @@
 						</div>
 						<div class="text-end">
 							<div class="fw-semibold">{{ $p['amount'] }}</div>
-							<div class="{{ $p['status'] === 'failed' ? 'text-danger' : 'text-muted' }}">{{ ucfirst($p['status']) }}@if($p['invoice_url']) · <a href="{{ $p['invoice_url'] }}" target="_blank" rel="noopener">Invoice</a>@endif</div>
+							<div class="{{ $p['state'] === 'failed' ? 'text-danger' : 'text-muted' }}">{{ $p['status_label'] }}@if($p['invoice_url']) · <a href="{{ $p['invoice_url'] }}" target="_blank" rel="noopener">Invoice</a>@endif</div>
 						</div>
 					</div>
 				@empty

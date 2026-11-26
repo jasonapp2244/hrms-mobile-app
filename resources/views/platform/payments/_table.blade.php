@@ -19,6 +19,8 @@
 					@switch($p->status)
 						@case('paid')<span class="badge bg-success">Paid</span>@break
 						@case('failed')<span class="badge bg-danger">Failed</span>@if($p->failure_reason)<div class="text-muted">{{ $p->failure_reason }}</div>@endif @break
+						@case('action_required')<span class="badge bg-warning text-dark">Needs confirmation</span>@if($p->failure_reason)<div class="text-muted">{{ $p->failure_reason }}</div>@endif @break
+						@case('void')<span class="badge bg-light text-dark border">Cancelled</span>@if($p->failure_reason)<div class="text-muted">{{ $p->failure_reason }}</div>@endif @break
 						@default<span class="badge bg-secondary">Refunded</span>
 					@endswitch
 				</td>

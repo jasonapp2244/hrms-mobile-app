@@ -1012,7 +1012,13 @@ ignored and its webhook controller is mounted at `/stripe/webhook` outside
 CSRF. `App\Listeners\SyncCompanyFromStripe` (auto-discovered, on
 `WebhookReceived`) turns `invoice.paid` → active until the line's period end,
 `invoice.payment_failed` → past_due, `customer.subscription.deleted` →
-cancelled; seen event ids are skipped for a week. **`invoice.paid` only** —
+cancelled; seen event ids are skipped for a week. The Stripe webhook endpoint
+must send these 13 events: `checkout.session.completed`,
+`checkout.session.expired`, `customer.subscription.created`/`updated`/`deleted`,
+`customer.updated`, `customer.deleted`, `invoice.paid`,
+`invoice.payment_failed`, `invoice.payment_action_required` (payments log →
+"Needs confirmation"), `invoice.voided` (→ "Cancelled"), `charge.refunded`,
+`payment_method.automatically_updated`. **`invoice.paid` only** —
 `payment_succeeded` fires for the same invoice and would log twice.
 `App\Services\Billing` decides the one button (`subscribe` / `pay` /
 `manage` / `none`) and only ever returns Stripe-hosted URLs; the return trip

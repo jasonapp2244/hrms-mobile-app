@@ -208,7 +208,7 @@ class PaymentController extends Controller
 
         return Company::where('status', Company::STATUS_PAST_DUE)->with(['plan', 'owner'])->orderBy('past_due_since')->get()
             ->map(function (Company $c) use ($grace) {
-                $failed = $c->payments()->where('status', CompanyPayment::STATUS_FAILED)->latest('occurred_at')->first();
+                $failed = $c->payments()->whereIn('status', [CompanyPayment::STATUS_FAILED, CompanyPayment::STATUS_ACTION])->latest('occurred_at')->first();
                 $c->setAttribute('owed', $failed?->amountLabel());
                 $c->setAttribute('owed_invoice', $failed?->invoice_url);
                 $c->setAttribute('days_left', $c->past_due_since

@@ -32,8 +32,8 @@ class PaymentRecorder
 
         $existing = CompanyPayment::where('stripe_invoice_id', $id)->first();
 
-        // A paid invoice is final: a late "failed" event for it changes nothing.
-        if ($existing && $existing->status !== CompanyPayment::STATUS_FAILED && $status === CompanyPayment::STATUS_FAILED) {
+        // A paid (or refunded) invoice is final: a late "failed" event for it changes nothing.
+        if ($existing?->isSettled() && $status === CompanyPayment::STATUS_FAILED) {
             return $existing;
         }
 
@@ -72,6 +72,25 @@ class PaymentRecorder
             'occurred_at'           => $this->when($invoice, $status),
         ]);
         $row->save();
+
+        return $row;
+    }
+
+    /**
+     * A later word from Stripe on an unpaid invoice: the bank wants the
+     * customer to confirm it (action_required), or Stripe voided it (void).
+     * Never touches a paid or refunded row, and never creates one — the
+     * "failed" event that comes first has already written it.
+     */
+    public function markUnpaid(array $invoice, string $status, string $reason): ?CompanyPayment
+    {
+        $row = CompanyPayment::where('stripe_invoice_id', $invoice['id'] ?? '__none__')->first();
+
+        if ($row === null || $row->isSettled()) {
+            return $row;
+        }
+
+        $row->forceFill(['status' => $status, 'failure_reason' => $reason])->save();
 
         return $row;
     }

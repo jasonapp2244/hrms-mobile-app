@@ -32,7 +32,32 @@ class CompanyPayment extends Model
     public const STATUS_FAILED   = 'failed';
     public const STATUS_REFUNDED = 'refunded';
 
-    public const STATUSES = [self::STATUS_PAID, self::STATUS_FAILED, self::STATUS_REFUNDED];
+    /** The bank wants the customer to confirm (3-D Secure); not a decline yet. */
+    public const STATUS_ACTION = 'action_required';
+
+    /** Stripe voided the invoice (a replaced or expired change): nothing was charged. */
+    public const STATUS_VOID = 'void';
+
+    public const STATUSES = [self::STATUS_PAID, self::STATUS_FAILED, self::STATUS_REFUNDED, self::STATUS_ACTION, self::STATUS_VOID];
+
+    public const STATUS_LABELS = [
+        self::STATUS_PAID     => 'Paid',
+        self::STATUS_FAILED   => 'Failed',
+        self::STATUS_REFUNDED => 'Refunded',
+        self::STATUS_ACTION   => 'Needs confirmation',
+        self::STATUS_VOID     => 'Cancelled',
+    ];
+
+    /** Statuses a later Stripe event may still change. Paid and refunded are final. */
+    public function isSettled(): bool
+    {
+        return in_array($this->status, [self::STATUS_PAID, self::STATUS_REFUNDED], true);
+    }
+
+    public function statusLabel(): string
+    {
+        return self::STATUS_LABELS[$this->status] ?? ucfirst($this->status);
+    }
 
     protected $guarded = ['id'];
 
@@ -66,22 +91,30 @@ class CompanyPayment extends Model
         return Plan::money($this->amount_cents, $this->currency);
     }
 
-    /** What actually stayed with KEMP: paid minus refunded. Failed = 0. */
+    /** What actually stayed with KEMP: paid minus refunded. Nothing for any unpaid status. */
     public function netCents(): int
     {
-        return $this->status === self::STATUS_FAILED ? 0 : $this->amount_cents - $this->refunded_cents;
+        return $this->isSettled() ? $this->amount_cents - $this->refunded_cents : 0;
     }
 
-    /** For the company admin's own Billing page and the app. */
+    /**
+     * For the company admin's own Billing page and the app.
+     *
+     * `status` keeps to paid / failed / refunded: app builds already on phones
+     * show anything else as "Paid", so a cancelled or unconfirmed charge must
+     * reach them as "failed". `state` carries the exact status for new builds.
+     */
     public function toCustomerArray(): array
     {
         return [
-            'date'        => $this->occurred_at?->toIso8601String(),
-            'type'        => $this->type,
-            'type_label'  => $this->typeLabel(),
-            'amount'      => $this->amountLabel(),
-            'status'      => $this->status,
-            'invoice_url' => $this->invoice_url,
+            'date'         => $this->occurred_at?->toIso8601String(),
+            'type'         => $this->type,
+            'type_label'   => $this->typeLabel(),
+            'amount'       => $this->amountLabel(),
+            'status'       => $this->isSettled() ? $this->status : self::STATUS_FAILED,
+            'state'        => $this->status,
+            'status_label' => $this->statusLabel(),
+            'invoice_url'  => $this->invoice_url,
         ];
     }
 }
